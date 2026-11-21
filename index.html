@@ -1124,38 +1124,112 @@
         </button>
       </div>
 
-      <div style="background:#0f172a; padding:8px 12px; border-radius:8px; border:1px solid #334155;">
+      <div style="background:#0f172a; padding:10px 12px; border-radius:8px; border:1px solid #334155;">
+        
+        <div style="font-size:10px; font-weight:700; text-transform:uppercase; letter-spacing:0.6px; color:var(--safc-gold); margin:2px 0 6px;">Matchday Travel &amp; Away Tickets</div>
+        
         <label class="settings-toggle-row">
           <div>
-            <strong>🚍 Urgent Coach & Pickup Changes</strong>
-            <div style="font-size:10px; color:var(--text-muted);">Departure time updates, A1(M) delays & bus gate alerts</div>
+            <strong>🚌 Home Bus Open / Closed</strong>
+            <div style="font-size:10px; color:var(--text-muted);">When home match coach bookings open or close</div>
           </div>
-          <input type="checkbox" id="notif-travel-urgent" checked onchange="window.updateExtendedSettings()" />
+          <input type="checkbox" id="notif-home-bus-open" checked onchange="window.syncPushPrefsToSupabase()" />
         </label>
 
         <label class="settings-toggle-row">
           <div>
-            <strong>🎟️ Away Ticket Ballot & Allocations</strong>
-            <div style="font-size:10px; color:var(--text-muted);">Application windows and committee ticket results</div>
+            <strong>✅ Bus Confirmed &amp; Pickup Time</strong>
+            <div style="font-size:10px; color:var(--text-muted);">24-hour cutoff coach assignment and pickup confirmation</div>
           </div>
-          <input type="checkbox" id="notif-away-tickets" checked onchange="window.updateExtendedSettings()" />
+          <input type="checkbox" id="notif-bus-confirmed" checked onchange="window.syncPushPrefsToSupabase()" />
         </label>
 
         <label class="settings-toggle-row">
           <div>
-            <strong>🎯 Fundraiser & Scratch Card Draws</strong>
-            <div style="font-size:10px; color:var(--text-muted);">Winning team reveals and £40 prize notifications</div>
+            <strong>🎟️ Away Interest Open / Closed</strong>
+            <div style="font-size:10px; color:var(--text-muted);">When away match expression-of-interest windows open or close</div>
           </div>
-          <input type="checkbox" id="notif-fundraiser" checked onchange="window.updateExtendedSettings()" />
+          <input type="checkbox" id="notif-away-open" checked onchange="window.syncPushPrefsToSupabase()" />
         </label>
 
         <label class="settings-toggle-row">
           <div>
-            <strong>💬 Direct Messages & Helpdesk Replies</strong>
-            <div style="font-size:10px; color:var(--text-muted);">Committee support responses and member DMs</div>
+            <strong>🎉 Away Ticket Allocated</strong>
+            <div style="font-size:10px; color:var(--text-muted);">Confirmation when you are assigned a ticket and amount due</div>
           </div>
-          <input type="checkbox" id="notif-comms" checked onchange="window.updateExtendedSettings()" />
+          <input type="checkbox" id="notif-away-allocated" checked onchange="window.syncPushPrefsToSupabase()" />
         </label>
+
+        <label class="settings-toggle-row">
+          <div>
+            <strong>ℹ️ Away Ticket Unsuccessful</strong>
+            <div style="font-size:10px; color:var(--text-muted);">Update if your away ticket application was unsuccessful</div>
+          </div>
+          <input type="checkbox" id="notif-away-unsuccessful" checked onchange="window.syncPushPrefsToSupabase()" />
+        </label>
+
+        <div style="font-size:10px; font-weight:700; text-transform:uppercase; letter-spacing:0.6px; color:var(--safc-gold); margin:12px 0 6px; padding-top:8px; border-top:1px solid #1e293b;">Fundraising &amp; Transparency</div>
+
+        <label class="settings-toggle-row">
+          <div>
+            <strong>🏆 Football Card Launches &amp; Winners</strong>
+            <div style="font-size:10px; color:var(--text-muted);">New scratch cards and transparent winning team/member draws</div>
+          </div>
+          <input type="checkbox" id="notif-fundraiser" checked onchange="window.syncPushPrefsToSupabase()" />
+        </label>
+
+        <div style="font-size:10px; font-weight:700; text-transform:uppercase; letter-spacing:0.6px; color:var(--safc-gold); margin:12px 0 6px; padding-top:8px; border-top:1px solid #1e293b;">Membership, Wallet &amp; Safeguarding</div>
+
+        <label class="settings-toggle-row">
+          <div>
+            <strong>💳 AGM Dues, Wallet Credits &amp; Refunds</strong>
+            <div style="font-size:10px; color:var(--text-muted);">Annual subs notices, wallet top-ups, refunds, and prize payouts</div>
+          </div>
+          <input type="checkbox" id="notif-dues-wallet" checked onchange="window.syncPushPrefsToSupabase()" />
+        </label>
+
+        <label class="settings-toggle-row">
+          <div>
+            <strong>👨‍👧 Friends &amp; Family / U18 Safeguarding</strong>
+            <div style="font-size:10px; color:var(--text-muted);">Link requests and committee approvals/revocations for U18s</div>
+          </div>
+          <input type="checkbox" id="notif-fnf-safeguarding" checked onchange="window.syncPushPrefsToSupabase()" />
+        </label>
+
+        <div style="font-size:10px; font-weight:700; text-transform:uppercase; letter-spacing:0.6px; color:var(--safc-gold); margin:12px 0 6px; padding-top:8px; border-top:1px solid #1e293b;">Comms &amp; Club Broadcasts</div>
+
+        <label class="settings-toggle-row">
+          <div>
+            <strong>💬 Private Direct Messages</strong>
+            <div style="font-size:10px; color:var(--text-muted);">New 1-to-1 messages from members or committee</div>
+          </div>
+          <input type="checkbox" id="notif-private-dms" checked onchange="window.syncPushPrefsToSupabase()" />
+        </label>
+
+        <label class="settings-toggle-row">
+          <div>
+            <strong>🛟 Committee Helpdesk Replies</strong>
+            <div style="font-size:10px; color:var(--text-muted);">Responses from the committee to your support tickets</div>
+          </div>
+          <input type="checkbox" id="notif-helpdesk-replies" checked onchange="window.syncPushPrefsToSupabase()" />
+        </label>
+
+        <label class="settings-toggle-row">
+          <div>
+            <strong>📢 Branch News &amp; Broadcasts</strong>
+            <div style="font-size:10px; color:var(--text-muted);">General club news, announcements, and AGM updates</div>
+          </div>
+          <input type="checkbox" id="notif-broadcasts" checked onchange="window.syncPushPrefsToSupabase()" />
+        </label>
+
+        <label class="settings-toggle-row">
+          <div>
+            <strong>🚨 Urgent Matchday &amp; Safety Alerts</strong>
+            <div style="font-size:10px; color:var(--text-muted);">Critical travel delays, gate changes, or emergencies</div>
+          </div>
+          <input type="checkbox" id="notif-urgent" checked onchange="window.syncPushPrefsToSupabase()" />
+        </label>
+
       </div>
 
       <input type="checkbox" id="pref-notifications" style="display:none;" checked />

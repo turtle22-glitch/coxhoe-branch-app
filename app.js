@@ -624,11 +624,17 @@ window.pushMasterStateToCloud = async function() {
   });
 
   try {
-    await sbClient.from("club_state").upsert([{
+    var pushRes = await sbClient.from("club_state").upsert([{
       club_id: window.ACTIVE_CLUB_ID,
       state_data: payload,
       updated_at: new Date().toISOString()
     }], { onConflict: "club_id" });
+
+    if (pushRes && pushRes.error) {
+      console.error("Cloud state push rejected:", pushRes.error);
+      alert("⚠️ Cloud sync failed (" + pushRes.error.message + "). Please sign out and sign back in with your email and password.");
+      return;
+    }
 
     var cur = getCurrentUserRecord();
     if (cur) await window.syncMemberRecordToSupabase(cur);
@@ -700,7 +706,7 @@ function checkIncomingRecipientNotifications(incomingState) {
 function applyIncomingCloudState(stateData, forceApply) {
   if (!stateData || typeof stateData !== "object") return;
   // Use strict !== comparison so slight clock differences between phone and PC never drop updates
-  if (!forceApply && stateData._syncTs && stateData._syncTs === _lastCloudSyncTimestamp) return;
+  if (!forceApply && stateData._syncTs && stateData._syncTs <= _lastCloudSyncTimestamp) return;
 
   _isApplyingCloudState = true;
   if (_lastCloudSyncTimestamp !== 0 && !forceApply) {
@@ -1967,8 +1973,8 @@ window.handleMemberRegistration = async function() {
   await window.pullLatestCloudStateNow();
 
   var existing = (appState.users || []).find(function(u) {
-    return (u.name && u.name.toLowerCase() === fullName.toLowerCase()) ||
-           (u.email && u.email.toLowerCase() === email);
+    return (u.name && u.name.toLowerCase() === fullName.toLowerCase()) &&
+           (u.dob && u.dob === dob);
   });
 
   if (existing) {
@@ -6691,6 +6697,57 @@ window.updateExtendedSettings = function() {
   if (typeof window.saveDisplayPreferences === "function") window.saveDisplayPreferences();
 };
 
+window.PUSH_PREF_MAP = {
+  homeBusOpenClose: "notif-home-bus-open",
+  busConfirmed: "notif-bus-confirmed",
+  awayOpenClose: "notif-away-open",
+  awayAllocated: "notif-away-allocated",
+  awayUnsuccessful: "notif-away-unsuccessful",
+  fundraiser: "notif-fundraiser",
+  duesAndWallet: "notif-dues-wallet",
+  fnfSafeguarding: "notif-fnf-safeguarding",
+  privateDms: "notif-private-dms",
+  helpdeskReplies: "notif-helpdesk-replies",
+  branchBroadcasts: "notif-broadcasts",
+  urgentMessages: "notif-urgent"
+};
+
+window.syncPushPrefsToSupabase = async function() {
+  var prefs = {};
+  Object.keys(window.PUSH_PREF_MAP).forEach(function(channel) {
+    var el = document.getElementById(window.PUSH_PREF_MAP[channel]);
+    prefs[channel] = el ? el.checked : true;
+  });
+
+  localStorage.setItem("coxhoe_push_prefs_v1", JSON.stringify(prefs));
+
+  if (typeof sbClient !== "undefined" && appState.currentUser) {
+    try {
+      await sbClient
+        .from("push_subscriptions")
+        .update({ prefs: prefs })
+        .eq("member_name", appState.currentUser.name);
+    } catch (err) {
+      console.warn("Could not sync push prefs to Supabase:", err);
+    }
+  }
+};
+
+window.loadPushPrefsToUI = function() {
+  var saved = null;
+  try {
+    saved = JSON.parse(localStorage.getItem("coxhoe_push_prefs_v1"));
+  } catch (e) {}
+  if (!saved) return;
+
+  Object.keys(window.PUSH_PREF_MAP).forEach(function(channel) {
+    var el = document.getElementById(window.PUSH_PREF_MAP[channel]);
+    if (el && typeof saved[channel] === "boolean") {
+      el.checked = saved[channel];
+    }
+  });
+};
+
 window.openSettingsDrawer = function() {
   window.syncSettingsDrawerUI();
   var drawer = document.getElementById("settings-drawer");
@@ -6698,6 +6755,7 @@ window.openSettingsDrawer = function() {
     drawer.style.display = "block";
     drawer.classList.remove("hidden");
   }
+  window.loadPushPrefsToUI();
 };
 
 window.closeSettingsDrawer = function() {
