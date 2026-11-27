@@ -565,7 +565,7 @@ window.syncMemberRecordToSupabase = async function(u) {
       last_name: u.lastName || u.name.split(" ").slice(1).join(" ") || "",
       email: u.email || null,
       email_verified: !!u.emailVerified,
-      password_hash: u.passwordHash || null,
+      password_hash: null,
       nickname: u.nickname || null,
       dob: u.dob || null,
       phone: u.phone || null,
@@ -891,6 +891,7 @@ async function initSupabaseCloudSync() {
 
 // --- USER & AUTH UTILITIES ---
 function getCurrentUserRecord() {
+  if (!appState.currentUser) return null;
   var curName = (typeof appState.currentUser === "string") ? appState.currentUser : (appState.currentUser ? appState.currentUser.name : "Gary Miller");
   var curNo = (appState.currentUser && appState.currentUser.memberNo) ? appState.currentUser.memberNo : null;
 
@@ -1660,7 +1661,6 @@ window.handleLogin = async function() {
     }
   } else if (enteredPass && enteredPass.length >= 4) {
     // 3. First time signing in with a password on a pre-seeded demo account -> save it to cloud
-    matched.passwordHash = enteredPass;
     await window.syncMemberRecordToSupabase(matched);
     await window.pushMasterStateToCloud();
   }
@@ -1997,7 +1997,7 @@ window.handleMemberRegistration = async function() {
     name: fullName,
     email: email,
     emailVerified: true,
-    passwordHash: password,
+    passwordHash: "",
     nickname: nickname,
     dob: dob,
     phone: phone,
@@ -2101,6 +2101,7 @@ window.switchTab = function(viewId, btn) {
 };
 
 window.refreshAllViews = function() {
+  if (!appState.currentUser) return;
   window.updateBalanceDisplay();
   if (typeof renderHUDView === "function") renderHUDView();
   if (typeof renderBusBookingView === "function") renderBusBookingView();
