@@ -1594,17 +1594,19 @@ window.handleLogin = async function() {
     submitBtn.textContent = "Verifying Credentials...";
   }
 
-  if (sbClient && sbClient.auth && val.indexOf("@") !== -1 && enteredPass) {
-    var authRes = await sbClient.auth.signInWithPassword({
-      email: val.toLowerCase(),
-      password: enteredPass
-    });
-    if (authRes.error) {
-      if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = "Sign In to Portal ➔"; }
-      alert("❌ Sign-in failed: " + authRes.error.message);
-      return;
-    }
+  var supabaseAuthVerified = false;
+if (sbClient && sbClient.auth && val.indexOf("@") !== -1 && enteredPass) {
+  var authRes = await sbClient.auth.signInWithPassword({
+    email: val.toLowerCase(),
+    password: enteredPass
+  });
+  if (authRes.error) {
+    if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = "Sign In to Portal ➔"; }
+    alert("❌ Sign-in failed: " + authRes.error.message);
+    return;
   }
+  supabaseAuthVerified = true;
+}
 
   await window.pullLatestCloudStateNow();
 
@@ -1642,7 +1644,9 @@ window.handleLogin = async function() {
   var storedPin = matched.securityPin || extCfg.securityPin || "";
 
   // 1. If account has a Password configured, require Password (or cloud PIN fallback)
-  if (storedPass) {
+  if (supabaseAuthVerified) {
+    // Already verified securely by Supabase Auth
+  } else if (storedPass) {
     if (!enteredPass) {
       enteredPass = prompt("🔐 Enter the account password for " + matched.name + ":") || "";
     }
@@ -7501,4 +7505,12 @@ window.onload = function() {
   window.syncLiveSAFCFixtures();
   initSupabaseCloudSync();
   window.resumePendingRegistrationIfVerified();
+};
+
+window.togglePasswordVisibility = function(inputId, btn) {
+  var el = document.getElementById(inputId);
+  if (!el) return;
+  var isHidden = (el.type === "password");
+  el.type = isHidden ? "text" : "password";
+  if (btn) btn.textContent = isHidden ? "🙈" : "👁️";
 };

@@ -105,7 +105,10 @@
 
         <div class="form-group">
           <label class="form-label">Password</label>
-          <input type="password" id="login-password-input" class="form-input" placeholder="Enter your account password" autocomplete="current-password" />
+          <div style="display:flex; gap:6px;">
+            <input type="password" id="login-password-input" class="form-input" placeholder="Enter your account password" autocomplete="current-password" style="flex:1;" />
+            <button type="button" class="btn btn-outline btn-sm" style="width:auto; min-width:44px; padding:0 10px;" onclick="window.togglePasswordVisibility('login-password-input', this)" aria-label="Show password">👁️</button>
+          </div>
           <span style="font-size:9px; color:var(--text-muted); display:block; margin-top:3px;">Tip: Once signed in, you can enable a 4-Digit Quick-Unlock PIN or Biometrics in ⚙️ App Settings.</span>
         </div>
 
@@ -132,11 +135,17 @@
         <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
           <div class="form-group">
             <label class="form-label">Create Password *</label>
-            <input type="password" id="reg-password" class="form-input" placeholder="Min. 6 characters" autocomplete="new-password" />
+            <div style="display:flex; gap:6px;">
+              <input type="password" id="reg-password" class="form-input" placeholder="Min. 6 characters" autocomplete="new-password" style="flex:1;" />
+              <button type="button" class="btn btn-outline btn-sm" style="width:auto; min-width:44px; padding:0 8px;" onclick="window.togglePasswordVisibility('reg-password', this)" aria-label="Show password">👁️</button>
+            </div>
           </div>
           <div class="form-group">
             <label class="form-label">Confirm Password *</label>
-            <input type="password" id="reg-password-confirm" class="form-input" placeholder="Repeat password" autocomplete="new-password" />
+            <div style="display:flex; gap:6px;">
+              <input type="password" id="reg-password-confirm" class="form-input" placeholder="Repeat password" autocomplete="new-password" style="flex:1;" />
+              <button type="button" class="btn btn-outline btn-sm" style="width:auto; min-width:44px; padding:0 8px;" onclick="window.togglePasswordVisibility('reg-password-confirm', this)" aria-label="Show password">👁️</button>
+            </div>
           </div>
         </div>
 
