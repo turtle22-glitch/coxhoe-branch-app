@@ -2497,6 +2497,18 @@ window.adminToggleBookingStatus = function(matchId) {
   if (!match) return;
   match.bookingStatus = (match.bookingStatus === "open") ? "draft" : "open";
   saveState();
+
+  var isOpen = (match.bookingStatus === "open");
+  window.sendBackgroundPushNotification({
+    channel: "homeBusOpenClose",
+    title: isOpen ? "🚌 Coach Booking Open: " + match.opponent + " (H)" : "🔒 Coach Booking Closed: " + match.opponent + " (H)",
+    body: isOpen
+      ? "Branch coach seats are now open for Sunderland vs " + match.opponent + " on " + match.date + "."
+      : "Coach bookings for Sunderland vs " + match.opponent + " are now closed.",
+    targetTab: "view-travel",
+    excludeMemberName: appState.currentUser ? appState.currentUser.name : null
+  });
+
   window.renderAdminBusesTool();
   window.renderBusBookingView();
 };
@@ -2629,7 +2641,37 @@ function renderAdminAllocationPreviewForMatch(match) {
 }
 
 window.adminRunAllocationBackup = function() {
-  alert("⚡ Early cutoff override executed and logged to master ledger.");
+  var matchSelect = document.getElementById("admin-bus-match-select");
+  var mId = matchSelect ? matchSelect.value : appState.selectedHomeMatchId;
+  var match = (appState.homeMatches || []).find(function(m) { return String(m.id) === String(mId); }) || appState.homeMatches[0];
+  if (!match) return;
+
+  var matchBookings = (appState.bookings || []).filter(function(b) { return String(b.matchId) === String(match.id); });
+  if (matchBookings.length === 0) {
+    alert("⚡ Cutoff executed, but no passengers are booked on " + match.opponent + " (H) yet.");
+    return;
+  }
+
+  var notifiedMembers = {};
+  var count = 0;
+
+  matchBookings.forEach(function(b) {
+    var recipient = b.bookedBy || b.name;
+    if (!recipient || notifiedMembers[recipient]) return;
+    notifiedMembers[recipient] = true;
+
+    var stopText = getDynamicStopDisplay(match.id, b.busId, b.stop);
+    window.sendBackgroundPushNotification({
+      channel: "busConfirmed",
+      title: "✅ Bus Confirmed: " + match.opponent + " (H)",
+      body: "You are confirmed on Bus #" + (b.busId || 1) + ". Pickup: " + stopText + ".",
+      targetTab: "view-travel",
+      targetMemberName: recipient
+    });
+    count++;
+  });
+
+  alert("⚡ Cutoff executed! Coach # and pickup time confirmation sent to " + count + " booked member(s).");
 };
 
 // --- OFFLINE DOOR CHECK-IN QUEUE ---
@@ -2944,6 +2986,13 @@ window.adminSubmitAGMDues = function() {
 
   saveState();
   window.renderAdminSubs();
+  window.sendBackgroundPushNotification({
+    channel: "duesAndWallet",
+    title: "💳 " + appState.duesConfig.activeSeason + " Annual Subs Published",
+    body: "Adult: £" + appState.duesConfig.adultFee.toFixed(2) + " • Junior/Senior: £" + appState.duesConfig.juniorFee.toFixed(2) + ". Due by " + appState.duesConfig.dueDate + ".",
+    targetTab: "view-profile",
+    excludeMemberName: appState.currentUser ? appState.currentUser.name : null
+  });
   alert("🏛️ AGM Dues Ratified and Published for " + appState.duesConfig.activeSeason + "!");
 };
 
@@ -3007,6 +3056,13 @@ window.adminApproveLink = function(reqId) {
   saveState();
   window.renderAdminApprovals();
   updateAdminDrawerBadge();
+  window.sendBackgroundPushNotification({
+    channel: "fnfSafeguarding",
+    title: "👨‍👧 Family Link Approved",
+    body: "Your safeguarding link with " + req.targetName + " has been approved by the committee.",
+    targetTab: "view-profile",
+    targetMemberName: req.requester
+  });
   alert("✓ Link approved for " + req.targetName + ".");
 };
 
@@ -3134,6 +3190,13 @@ window.adminManualWalletCredit = async function() {
   logForensicTransaction(adminName, "Admin", targetUser.name, "TOPUP", "Treasurer Cash/Bank Deposit Credit", 0, amt, 0);
   await window.pushMasterStateToCloud();
   window.renderAdminTreasury();
+  window.sendBackgroundPushNotification({
+    channel: "duesAndWallet",
+    title: "💳 Wallet Credited: +£" + amt.toFixed(2),
+    body: "The committee credited £" + amt.toFixed(2) + " to your branch wallet. New balance: £" + targetUser.balance.toFixed(2) + ".",
+    targetTab: "view-profile",
+    targetMemberName: targetUser.name
+  });
   alert("✓ Credited £" + amt.toFixed(2) + " to " + targetUser.name + " (New Balance: £" + targetUser.balance.toFixed(2) + ").");
 };
 
@@ -3169,10 +3232,15 @@ window.renderAdminAwayFixture = function() {
 
   var fixture = appState.awayFixtures.find(function(f) { return f.id === sel.value; }) || appState.awayFixtures[0];
   var isClosed = (fixture.status === "Closed");
+  var isTba = !!fixture.isTba;
   var pkgPrice = Number(fixture.packagePrice || 45.00);
   var regs = appState.awayRegistrations.filter(function(r) { return r.fixtureId === fixture.id; });
   var allocatedCount = 0;
-  regs.forEach(function(r) { if (r.allocated) allocatedCount += (r.party ? r.party.length : 1); });
+  var unallocatedCount = 0;
+  regs.forEach(function(r) {
+    if (r.allocated) allocatedCount += (r.party ? r.party.length : 1);
+    else unallocatedCount++;
+  });
 
   var html = 
     "<div class='admin-card'>" +
@@ -3184,14 +3252,22 @@ window.renderAdminAwayFixture = function() {
         "<span style='font-size:11px; font-weight:700; color:" + (isClosed ? "#f87171" : "var(--green)") + ";'>" + (isClosed ? "🔒 Interest Closed" : "🟢 Interest Open") + "</span>" +
         "<button class='btn btn-outline btn-sm' style='padding:3px 10px; font-size:10px;' onclick='window.toggleAwayFixtureStatus(\"" + fixture.id + "\")'>" + (isClosed ? "Reopen Interest 🟢" : "Close Interest 🔒") + "</button>" +
       "</div>" +
+      "<label style='display:flex; align-items:center; gap:8px; background:#0f172a; padding:8px; border-radius:6px; margin-top:8px; font-size:11px; cursor:pointer; border:1px solid #334155;'>" +
+        "<input type='checkbox' id='admin-away-tba-cb' " + (isTba ? "checked" : "") + " />" +
+        "<span><strong>⏳ Price &amp; Allocation Unknown (TBA)</strong> — hides quota &amp; price from members until confirmed</span>" +
+      "</label>" +
       "<div style='display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-top:8px;'>" +
         "<div><label class='form-label'>Branch Quota</label><input type='number' id='admin-away-quota-input' class='form-input' style='padding:4px;' value='" + fixture.allocation + "' /></div>" +
         "<div><label class='form-label'>Ticket + Bus Price (£)</label><input type='number' id='admin-away-price-input' class='form-input' step='0.50' style='padding:4px;' value='" + pkgPrice.toFixed(2) + "' /></div>" +
       "</div>" +
-      "<button class='btn btn-outline btn-sm mt-2' style='width:100%; font-size:10px;' onclick='window.confirmAwayQuota(\"" + fixture.id + "\")'>💾 Save Quota & Price</button>" +
-      "<div class='text-xs mt-2' style='color:var(--safc-gold);'>Allocated so far: <strong>" + allocatedCount + " / " + fixture.allocation + " Tickets</strong></div>" +
+      "<button class='btn btn-outline btn-sm mt-2' style='width:100%; font-size:10px;' onclick='window.confirmAwayQuota(\"" + fixture.id + "\")'>💾 Save Quota, Price &amp; TBA</button>" +
+      "<div class='text-xs mt-2' style='color:var(--safc-gold);'>Allocated so far: <strong>" + allocatedCount + " / " + (isTba ? "TBA" : fixture.allocation + " Tickets") + "</strong></div>" +
     "</div>" +
-    "<div class='admin-card'><strong style='font-size:11px; display:block; margin-bottom:8px;'>Member Expressions of Interest:</strong>";
+    "<div class='admin-card'>" +
+      "<div class='flex-between' style='margin-bottom:8px;'>" +
+        "<strong style='font-size:11px;'>Member Expressions of Interest:</strong>" +
+        (unallocatedCount > 0 ? "<button class='btn btn-outline btn-sm' style='padding:2px 8px; font-size:9px; color:#f87171; border-color:#ef4444;' onclick='window.notifyAwayUnsuccessful(\"" + fixture.id + "\")'>📢 Notify Unsuccessful (" + unallocatedCount + ")</button>" : "") +
+      "</div>";
 
   if (regs.length === 0) {
     html += "<p class='text-xs text-muted'>No expressions of interest registered yet.</p>";
@@ -3218,14 +3294,15 @@ window.toggleAwayFixtureStatus = function(fixtureId) {
   fix.status = (fix.status === "Closed") ? "Open" : "Closed";
   saveState();
   var isNowClosed = (fix.status === "Closed");
-window.sendBackgroundPushNotification({
-  title: isNowClosed ? "🔒 Away Interest Closed: " + fix.opponent : "🎟️ Away Interest Open: " + fix.opponent,
-  body: isNowClosed
-    ? "Expressions of interest for " + fix.opponent + " (A) have now closed."
-    : "Expressions of interest are now open for " + fix.opponent + " (A) on " + fix.date + "!",
-  targetTab: "view-travel",
-  excludeMemberName: appState.currentUser ? appState.currentUser.name : null
-});
+  window.sendBackgroundPushNotification({
+    channel: "awayOpenClose",
+    title: isNowClosed ? "🔒 Away Interest Closed: " + fix.opponent : "🎟️ Away Interest Open: " + fix.opponent,
+    body: isNowClosed
+      ? "Expressions of interest for " + fix.opponent + " (A) have now closed."
+      : "Expressions of interest are now open for " + fix.opponent + " (A) on " + fix.date + "!",
+    targetTab: "view-travel",
+    excludeMemberName: appState.currentUser ? appState.currentUser.name : null
+  });
   window.renderAdminAwayFixture();
   renderMemberAwayView();
 };
@@ -3233,15 +3310,17 @@ window.sendBackgroundPushNotification({
 window.confirmAwayQuota = function(fixtureId) {
   var qInput = document.getElementById("admin-away-quota-input");
   var pInput = document.getElementById("admin-away-price-input");
+  var tbaCb = document.getElementById("admin-away-tba-cb");
   var fix = appState.awayFixtures.find(function(f) { return f.id === fixtureId; });
   if (fix) {
     fix.allocation = qInput ? (parseInt(qInput.value, 10) || 20) : 20;
     fix.packagePrice = pInput ? (parseFloat(pInput.value) || 45.00) : 45.00;
+    fix.isTba = tbaCb ? !!tbaCb.checked : false;
     saveState();
     window.renderAdminAwayFixture();
     renderMemberAwayView();
     renderHUDView();
-    alert("✓ Quota & Ticket/Bus price saved.");
+    alert("✓ Quota, Price & TBA status saved.");
   }
 };
 
@@ -3252,9 +3331,13 @@ window.toggleAwayAllocation = function(fixtureId, memberName) {
     saveState();
     if (reg.allocated) {
       var fixObj = (appState.awayFixtures || []).find(function(f) { return f.id === fixtureId; });
+      var pCount = (reg.party && reg.party.length) ? reg.party.length : 1;
+      var totalDue = Number(fixObj && fixObj.packagePrice ? fixObj.packagePrice : 45.00) * pCount;
+      var priceText = (fixObj && fixObj.isTba) ? "Price TBA — open the app for details." : "Total due: £" + totalDue.toFixed(2) + ". Open the app to pay.";
       window.sendBackgroundPushNotification({
-        title: "🎟️ Away Ticket Allocated!",
-        body: "You have been allocated ticket(s) for " + (fixObj ? fixObj.opponent : "Away Match") + ". Open the app to pay.",
+        channel: "awayAllocated",
+        title: "🎉 Away Ticket Allocated: " + (fixObj ? fixObj.opponent : "Away Match"),
+        body: "You have been allocated " + pCount + " ticket(s) for " + (fixObj ? fixObj.opponent : "Away Match") + " (A). " + priceText,
         targetTab: "view-hud",
         targetMemberName: memberName
       });
@@ -3263,6 +3346,31 @@ window.toggleAwayAllocation = function(fixtureId, memberName) {
     renderMemberAwayView();
     renderHUDView();
   }
+};
+
+window.notifyAwayUnsuccessful = function(fixtureId) {
+  var fix = (appState.awayFixtures || []).find(function(f) { return f.id === fixtureId; });
+  if (!fix) return;
+  var unsuccessful = (appState.awayRegistrations || []).filter(function(r) {
+    return r.fixtureId === fixtureId && !r.allocated;
+  });
+  if (unsuccessful.length === 0) {
+    alert("There are no unallocated applicants to notify.");
+    return;
+  }
+  if (!confirm("Send an 'Unsuccessful' push notification to " + unsuccessful.length + " unallocated applicant(s) for " + fix.opponent + " (A)?")) {
+    return;
+  }
+  unsuccessful.forEach(function(r) {
+    window.sendBackgroundPushNotification({
+      channel: "awayUnsuccessful",
+      title: "ℹ️ Away Ticket Update: " + fix.opponent + " (A)",
+      body: "Unfortunately your ticket application for " + fix.opponent + " (A) on " + fix.date + " was unsuccessful this time.",
+      targetTab: "view-travel",
+      targetMemberName: r.memberName
+    });
+  });
+  alert("✓ Unsuccessful update sent to " + unsuccessful.length + " member(s).");
 };
 
 window.payForAwayTicketAndBus = async function(fixtureId) {
@@ -3414,6 +3522,7 @@ window.adminPostAnnouncement = async function() {
     window.dispatchClubNotification("travel", (isUrg ? "🚨 URGENT: " : "📢 ") + tVal, bVal, "view-hud");
   }
   window.sendBackgroundPushNotification({
+    channel: isUrg ? "urgentMessages" : "branchBroadcasts",
     title: (isUrg ? "🚨 URGENT: " : "📢 ") + tVal,
     body: bVal,
     targetTab: "view-hud",
@@ -3913,6 +4022,13 @@ window.adminApplyFootballCardSetup = function(launchNew) {
     window.renderFootballGrid();
     renderHUDView();
     window.renderAdminFootballCardManager();
+    window.sendBackgroundPushNotification({
+      channel: "fundraiser",
+      title: "⚽ New Football Card Live!",
+      body: "A new " + newTeamCount + "-team scratch card is open (£" + newPrice.toFixed(2) + " per square). Claim your teams now!",
+      targetTab: "view-fundraising",
+      excludeMemberName: appState.currentUser ? appState.currentUser.name : null
+    });
     alert("🚀 Launched new " + newTeamCount + "-Team Scratch Card (£" + newPrice.toFixed(2) + " per square)!");
     return;
   }
@@ -3989,6 +4105,12 @@ window.adminDrawFootballCardWinner = function() {
   window.renderFootballGrid();
   renderHUDView();
   window.renderAdminFootballCardManager();
+  window.sendBackgroundPushNotification({
+    channel: "fundraiser",
+    title: "🏆 Football Card Winner: " + winningTeam + "!",
+    body: winnerName + " won £" + winnerPrize.toFixed(2) + " (Branch raised £" + branchShare.toFixed(2) + ").",
+    targetTab: "view-fundraising"
+  });
   alert("🏆 WINNER DRAWN: " + winningTeam + "!\n" + winnerName + " won £" + winnerPrize.toFixed(2) + "!");
 };
 
@@ -5216,6 +5338,13 @@ window.cancelMyBooking = function(bookingId) {
       refundAmount,
       -refundAmount
     );
+    window.sendBackgroundPushNotification({
+      channel: "duesAndWallet",
+      title: "💳 Coach Refund: +£" + refundAmount.toFixed(2),
+      body: "£" + refundAmount.toFixed(2) + " has been refunded to your wallet for " + booking.name + "'s cancelled seat.",
+      targetTab: "view-profile",
+      targetMemberName: payer.name
+    });  
   }
 
   appState.bookings.splice(bIdx, 1);
@@ -5271,7 +5400,7 @@ function renderMemberAwayView() {
       "<strong>" + fixture.opponent + " (Away)</strong>" +
       "<span class='badge-gold'>" + fixture.date + " (" + (fixture.time || "15:00") + ")</span>" +
     "</div>" +
-    "<div class='text-xs text-muted mt-1'>Branch Ticket Quota: <strong>" + fixture.allocation + " Tickets</strong></div>";
+    "<div class='text-xs text-muted mt-1'>Branch Ticket Quota: <strong>" + (fixture.isTba ? "TBA (To Be Confirmed)" : fixture.allocation + " Tickets") + "</strong></div>";
 
     if (myReg) {
       var partyCount = (myReg.party && myReg.party.length) ? myReg.party.length : 1;
@@ -6055,6 +6184,7 @@ window.sendDirectMessage = async function() {
   input.value = "";
   await window.pushMasterStateToCloud();
   window.sendBackgroundPushNotification({
+    channel: "privateDms",
     title: "💬 Message from " + current,
     body: text,
     targetTab: "view-comms",
@@ -6258,6 +6388,15 @@ window.submitPublicReply = async function(ticketId) {
   }
 
   await window.pushMasterStateToCloud();
+  if (ticket.member && ticket.member !== current) {
+    window.sendBackgroundPushNotification({
+      channel: "helpdeskReplies",
+      title: "🛟 Helpdesk Reply (#" + ticket.id + ")",
+      body: current + ": " + text,
+      targetTab: "view-comms",
+      targetMemberName: ticket.member
+    });
+  }
   window.openMailboxThreadModal(ticketId);
   updateCommsBadge();
 };
@@ -6964,7 +7103,8 @@ window.sendBackgroundPushNotification = async function(opts) {
         body: opts.body || "",
         targetTab: opts.targetTab || "view-hud",
         targetMemberName: opts.targetMemberName || null,
-        excludeMemberName: opts.excludeMemberName || null
+        excludeMemberName: opts.excludeMemberName || null,
+        channel: opts.channel || null
       }
     });
   } catch (e) {
@@ -7006,22 +7146,7 @@ window.sendTestClubNotification = function() {
 
 // Automatically wire live notifications into Admin & Comms events
 (function attachLiveNotificationHooks() {
-  // 1. Branch News / Coach Broadcasts -> 'travel' channel
-  var origPostNews = window.adminPostAnnouncement;
-  if (typeof origPostNews === "function") {
-    window.adminPostAnnouncement = function() {
-      var titleEl = document.getElementById("admin-news-title");
-      var bodyEl = document.getElementById("admin-news-body");
-      var tVal = titleEl ? titleEl.value.trim() : "";
-      var bVal = bodyEl ? bodyEl.value.trim() : "";
-      origPostNews.apply(this, arguments);
-      if (tVal && bVal) {
-        window.dispatchClubNotification("travel", "Branch Broadcast: " + tVal, bVal, "view-hud");
-      }
-    };
-  }
-
-  // 2. Away Ticket Allocations -> 'away' channel
+    // 2. Away Ticket Allocations -> 'away' channel
   var origToggleAway = window.toggleAwayAllocation;
   if (typeof origToggleAway === "function") {
     window.toggleAwayAllocation = function(fixtureId, memberName) {
