@@ -602,7 +602,7 @@ function saveState() {
 }
 
 window.pushMasterStateToCloud = async function() {
-  if (!sbClient) return;
+  if (!sbClient || !appState.currentUser) return;
 
   // Ensure any locally saved PIN/Biometrics on this device are copied into appState.users before pushing
   (appState.users || []).forEach(function(u) {
