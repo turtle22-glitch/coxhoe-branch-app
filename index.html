@@ -186,12 +186,12 @@
 
         <!-- Dynamic Under-18 Safeguarding Box -->
         <div id="reg-u18-guardian-box" style="display:none; background:#1e1b4b; border:1px solid var(--safc-gold); padding:10px; border-radius:8px; margin-bottom:10px;">
-          <strong style="font-size:11px; color:var(--safc-gold); display:block; margin-bottom:4px;">🛡️ Under-18 Junior Safeguarding</strong>
+          <strong style="font-size:11px; color:var(--safc-gold); display:block; margin-bottom:4px;">🛡️ Under-18 Junior Safeguarding (UK GDPR)</strong>
           <p style="font-size:10px; color:#cbd5e1; margin-bottom:6px; line-height:1.35;">
-            Junior accounts (£0 wallet, no DMs) must be linked to an adult parent/guardian in the branch within 7 days.
+            Junior accounts (£0 wallet, no DMs) require a one-time Parent / Guardian Invite Code generated from your parent/guardian's My Pass tab. Accounts remain locked until approved by the Branch Committee.
           </p>
-          <label class="form-label">Parent / Guardian Name or Member # *</label>
-          <input type="text" id="reg-guardian-name" class="form-input" placeholder="e.g. Gary Miller or COX-084" />
+          <label class="form-label" for="reg-guardian-code">Parent / Guardian Invite Code *</label>
+          <input type="text" id="reg-guardian-code" class="form-input" placeholder="e.g. SAFC-7K9P" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" maxlength="12" style="text-transform:uppercase; letter-spacing:2px; font-weight:700;" />
         </div>
 
         <div class="form-group">
@@ -585,15 +585,28 @@
       <button class="btn btn-outline btn-sm" onclick="handleLogout()" style="width:100%;">Log Out</button>
     </div>
 
-    <!-- Card 3: Friends & Family Network -->
+    <!-- Card 3: Family & Safeguarding / Friends & Family Network -->
     <div class="card">
       <div class="flex-between" style="margin-bottom:8px;">
-        <strong style="font-size:12px;">Friends & Family Network</strong>
+        <strong style="font-size:12px;">Family &amp; Safeguarding Network</strong>
         <span style="font-size:10px; color:var(--safc-gold);">Verified Connections</span>
       </div>
       <p class="text-xs text-muted mb-2">Linked accounts can be booked for coach travel and away tickets. Children under 18 must be linked to a guardian.</p>
       
       <div id="fnf-manager-list"></div>
+
+      <!-- Adult-Only Under-18 Child Invite Code Generator (UK GDPR) -->
+      <div id="parent-invite-code-section" style="display:none; border-top:1px solid #334155; padding-top:10px; margin-top:10px; margin-bottom:10px;">
+        <div class="flex-between" style="margin-bottom:4px;">
+          <strong style="font-size:11px; color:var(--safc-gold);">🛡️ Under-18 Child Invite Code</strong>
+          <span style="font-size:9px; color:#94a3b8;">UK GDPR Private Link</span>
+        </div>
+        <p class="text-xs text-muted" style="margin-bottom:8px; line-height:1.35;">
+          Registering a child under 18? Generate a one-time invite code below and enter it during their sign-up. No member names are exposed on the registration form.
+        </p>
+        <div id="parent-active-invite-code-display" style="margin-bottom:8px;"></div>
+        <button type="button" id="btn-generate-child-invite" class="btn btn-gold btn-sm" style="width:100%;" onclick="window.generateChildInviteCode()">🎟️ Generate Child Invite Code</button>
+      </div>
 
       <div style="border-top:1px solid #334155; padding-top:8px; margin-top:8px;">
         <label class="form-label">Link Another Branch Member</label>
@@ -1320,6 +1333,25 @@
     </div>
 
     <button class="btn btn-gold" onclick="closeSettingsDrawer()">✓ Done</button>
+  </div>
+</div>
+
+<!-- Locked U18 Safeguarding Holding Screen Overlay -->
+<div id="u18-holding-screen" role="dialog" aria-modal="true" aria-labelledby="u18-holding-title" style="display:none; position:fixed; inset:0; z-index:2000000; background:linear-gradient(180deg, #0b1120 0%, #111827 100%); color:#f8fafc; overflow-y:auto; padding:24px 16px; align-items:center; justify-content:center;">
+  <div style="width:100%; max-width:420px; margin:auto; background:#0f172a; border:2px solid var(--safc-gold); border-radius:16px; padding:24px 20px; text-align:center; box-shadow:0 20px 50px rgba(0,0,0,0.75);">
+    <div style="font-size:44px; margin-bottom:10px;">🛡️</div>
+    <span class="badge-gold" style="display:inline-block; margin-bottom:10px; font-size:10px; letter-spacing:0.5px;">UNDER-18 SAFEGUARDING LOCK</span>
+    <h2 id="u18-holding-title" style="font-size:19px; font-weight:900; color:#fff; margin:0 0 10px;">Account Pending Approval</h2>
+    <p style="font-size:13px; color:#cbd5e1; line-height:1.5; margin:0 0 16px;">
+      Your Under-18 account is locked pending Coxhoe Branch Committee safeguarding approval. App tabs and branch data will remain inaccessible until your guardian link has been approved.
+    </p>
+    <div style="background:#1e293b; border:1px solid #334155; border-radius:10px; padding:12px; margin-bottom:18px; text-align:left;">
+      <div style="font-size:10px; color:#94a3b8; text-transform:uppercase; font-weight:700; margin-bottom:4px;">Linked Parent / Guardian</div>
+      <div id="u18-holding-guardian-name" style="font-size:15px; font-weight:800; color:var(--safc-gold);">Assigned Parent / Guardian</div>
+      <div style="font-size:10px; color:#94a3b8; margin-top:4px;">A safeguarding request has been sent to the Branch Committee for approval.</div>
+    </div>
+    <button type="button" class="btn btn-gold" style="width:100%; margin-bottom:10px;" onclick="window.location.reload()">🔄 Check Approval Status</button>
+    <button type="button" class="btn btn-outline" style="width:100%; border-color:#ef4444; color:#f87171;" onclick="window.handleLogout()">🚪 Log Out</button>
   </div>
 </div>
 
