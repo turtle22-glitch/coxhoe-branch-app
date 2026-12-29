@@ -272,12 +272,32 @@ function createDefaultHomeMatchBuses(competition) {
       title: "Bus 1 (Main Village Route)",
       subtitle: "Official Branch Travel • " + (competition || "Premier League"),
       capacity: 53,
+      adminReservedSeats: 0,
+      reservedSeatsFree: false,
       adultFare: 12.00,
       juniorFare: 8.00,
       isFreeBus: false,
       stops: JSON.parse(JSON.stringify(DEFAULT_STOPS))
     }
   ];
+}
+
+function isAwayFixtureUpcoming(fix, nowMs) {
+  return isHomeMatchUpcoming(fix, nowMs);
+}
+
+function getUpcomingAwayFixtures() {
+  var list = (appState && Array.isArray(appState.awayFixtures)) ? appState.awayFixtures : [];
+  return list
+    .filter(function(f) { return isAwayFixtureUpcoming(f); })
+    .sort(function(a, b) {
+      var ta = getHomeMatchTimestamp(a);
+      var tb = getHomeMatchTimestamp(b);
+      if (isNaN(ta) && isNaN(tb)) return 0;
+      if (isNaN(ta)) return 1;
+      if (isNaN(tb)) return -1;
+      return ta - tb;
+    });
 }
 
 function formatFixtureRecord(raw) {
@@ -449,57 +469,140 @@ function buildHomeMatchesFromMaster(masterList, existingHome) {
   return deduplicateAndMergeHomeMatches(existingHome || [], homeFixes);
 }
 
-function buildAwayFixturesFromMaster(masterList, existingAway) {
-  var awayFixes = masterList.filter(function(f) { return f.type === "AWAY"; });
-  return awayFixes.map(function(af) {
-    var prevA = (existingAway || []).find(function(ea) {
-      return String(ea.id) === String(af.id) ||
-             (isSameClubName(ea.opponent, af.opponent) && normalizeCompetitionName(ea.competition) === normalizeCompetitionName(af.competition));
+function deduplicateAndMergeAwayFixtures(existingAway, incomingAway, awayRegsRef) {
+  var regs = Array.isArray(awayRegsRef) ? awayRegsRef : ((typeof appState !== "undefined" && appState && Array.isArray(appState.awayRegistrations)) ? appState.awayRegistrations : []);
+  var repointRegs = function(fromId, toId) {
+    if (!fromId || !toId || String(fromId) === String(toId)) return;
+    regs.forEach(function(r) {
+      if (r && String(r.fixtureId) === String(fromId)) {
+        r.fixtureId = toId;
+      }
+    });
+  };
+
+  var merged = [];
+  (existingAway || []).forEach(function(rawFix) {
+    if (!rawFix || !rawFix.opponent) return;
+    var normalized = Object.assign({}, rawFix, {
+      opponent: normalizeClubOpponentName(rawFix.opponent),
+      competition: normalizeCompetitionName(rawFix.competition),
+      kickoffIso: rawFix.kickoffIso || rawFix.dateTime || null,
+      dateTime: rawFix.dateTime || rawFix.kickoffIso || null,
+      allocation: rawFix.allocation !== undefined ? rawFix.allocation : 25,
+      status: rawFix.status || "Open"
     });
 
-    return {
-      id: prevA ? prevA.id : af.id,
-      opponent: normalizeClubOpponentName(af.opponent),
-      date: af.date,
-      time: af.time,
-      dateTime: af.dateTime,
-      venue: af.venue,
-      city: af.city,
-      country: af.country,
-      competition: normalizeCompetitionName(af.competition),
-      allocation: prevA ? prevA.allocation : 25,
-      status: prevA ? prevA.status : "Open"
-    };
+    var existingIdx = merged.findIndex(function(kept) {
+      return String(kept.id) === String(normalized.id) || areHomeMatchesEquivalent(kept, normalized);
+    });
+    if (existingIdx === -1) {
+      merged.push(normalized);
+    } else {
+      var kept = merged[existingIdx];
+      repointRegs(normalized.id, kept.id);
+      if (!kept.kickoffIso && normalized.kickoffIso) {
+        kept.kickoffIso = normalized.kickoffIso;
+        kept.dateTime = normalized.kickoffIso;
+        kept.date = normalized.date || kept.date;
+        kept.time = normalized.time || kept.time;
+      }
+    }
   });
+
+  (incomingAway || []).forEach(function(incRaw) {
+    if (!incRaw || !incRaw.opponent) return;
+    var inc = formatFixtureRecord(Object.assign({ type: "AWAY" }, incRaw));
+    var matchIdx = merged.findIndex(function(existing) {
+      return String(existing.id) === String(inc.id) || areHomeMatchesEquivalent(existing, inc);
+    });
+    if (matchIdx !== -1) {
+      var target = merged[matchIdx];
+      target.opponent = inc.opponent;
+      target.competition = inc.competition;
+      target.kickoffIso = inc.kickoffIso;
+      target.dateTime = inc.dateTime;
+      target.date = incRaw.dateDisplay || inc.date;
+      target.time = incRaw.timeDisplay || inc.time;
+      target.venue = inc.venue || target.venue;
+      if (inc.city) target.city = inc.city;
+      if (inc.country) target.country = inc.country;
+    } else {
+      merged.push({
+        id: inc.id,
+        opponent: inc.opponent,
+        date: incRaw.dateDisplay || inc.date,
+        time: incRaw.timeDisplay || inc.time,
+        kickoffIso: inc.kickoffIso,
+        dateTime: inc.dateTime,
+        venue: inc.venue,
+        city: inc.city || "",
+        country: inc.country || "",
+        competition: inc.competition,
+        allocation: 25,
+        status: "Open"
+      });
+    }
+  });
+
+  merged.sort(function(a, b) {
+    var ta = getHomeMatchTimestamp(a);
+    var tb = getHomeMatchTimestamp(b);
+    if (isNaN(ta) && isNaN(tb)) return 0;
+    if (isNaN(ta)) return 1;
+    if (isNaN(tb)) return -1;
+    return ta - tb;
+  });
+
+  return merged;
+}
+
+function buildAwayFixturesFromMaster(masterList, existingAway) {
+  var awayFixes = (masterList || []).filter(function(f) { return f.type === "AWAY"; });
+  return deduplicateAndMergeAwayFixtures(existingAway || [], awayFixes);
 }
 
 var INITIAL_MASTER_FIXTURES = buildBaselineSchedule();
 var SEASON_HOME_MATCHES = buildHomeMatchesFromMaster(INITIAL_MASTER_FIXTURES, JSON.parse(localStorage.getItem("coxhoe_home_matches_v23") || "[]"));
 var SEASON_AWAY_FIXTURES = buildAwayFixturesFromMaster(INITIAL_MASTER_FIXTURES, JSON.parse(localStorage.getItem("coxhoe_away_fixtures_v23") || "[]"));
 
-// Auto-Sync Sunderland AFC Home Fixtures from ./fixtures.json (populated daily by GitHub Actions)
+// Auto-Sync Sunderland AFC Home & Away Fixtures from ./fixtures.json (populated daily by GitHub Actions)
 window.syncLiveSAFCFixtures = async function() {
-  var incomingHomeFixtures = [];
+  var incomingFixtures = [];
 
   try {
     var res = await fetch("./fixtures.json?t=" + Date.now(), { cache: "no-store" });
     if (res && res.ok) {
       var data = await res.json();
       if (Array.isArray(data)) {
-        incomingHomeFixtures = data;
+        incomingFixtures = data;
       } else if (data && Array.isArray(data.fixtures)) {
-        incomingHomeFixtures = data.fixtures;
+        incomingFixtures = data.fixtures;
       }
     }
   } catch (err) {
     console.warn("Offline or unavailable fixtures.json — using existing appState fixtures:", err);
   }
 
-  // Always run deduplication & merge (even offline) so any legacy duplicates are merged without losing bookings
-  appState.homeMatches = deduplicateAndMergeHomeMatches(appState.homeMatches || [], incomingHomeFixtures, appState.bookings);
+  var incomingHomeFixtures = incomingFixtures.filter(function(f) {
+    if (!f) return false;
+    if (typeof f.isHome === "boolean") return f.isHome;
+    if (f.homeAway) return String(f.homeAway).toLowerCase() === "home";
+    if (f.type) return String(f.type).toUpperCase() === "HOME";
+    return true;
+  });
+  var incomingAwayFixtures = incomingFixtures.filter(function(f) {
+    if (!f) return false;
+    if (typeof f.isHome === "boolean") return !f.isHome;
+    if (f.homeAway) return String(f.homeAway).toLowerCase() === "away";
+    if (f.type) return String(f.type).toUpperCase() === "AWAY";
+    return false;
+  });
 
-  // Keep masterFixtures aligned with upcoming away baseline + synced upcoming home fixtures for the HUD spotlight
-  var baselineAway = buildBaselineSchedule().filter(function(f) { return f.type === "AWAY"; });
+  // Always run deduplication & merge (even offline) so legacy duplicates are merged without losing bookings or EOIs
+  appState.homeMatches = deduplicateAndMergeHomeMatches(appState.homeMatches || [], incomingHomeFixtures, appState.bookings);
+  appState.awayFixtures = deduplicateAndMergeAwayFixtures(appState.awayFixtures || [], incomingAwayFixtures, appState.awayRegistrations);
+
+  // Keep masterFixtures aligned with synced upcoming home & away fixtures for the HUD spotlight
   var upcomingHomeMaster = getUpcomingHomeMatches().map(function(hm) {
     return formatFixtureRecord({
       id: hm.id,
@@ -516,16 +619,35 @@ window.syncLiveSAFCFixtures = async function() {
       coords: { lat: 54.9146, lon: -1.3882 }
     });
   });
+  var upcomingAwayMaster = getUpcomingAwayFixtures().map(function(af) {
+    return formatFixtureRecord({
+      id: af.id,
+      opponent: af.opponent,
+      type: "AWAY",
+      competition: af.competition,
+      venue: af.venue || (af.opponent + " Stadium"),
+      city: af.city || "",
+      country: af.country || "",
+      kickoffIso: af.kickoffIso || af.dateTime,
+      dateTime: af.dateTime || af.kickoffIso,
+      dateDisplay: af.date,
+      timeDisplay: af.time
+    });
+  });
 
-  appState.masterFixtures = baselineAway.concat(upcomingHomeMaster).sort(function(a, b) {
+  appState.masterFixtures = upcomingAwayMaster.concat(upcomingHomeMaster).sort(function(a, b) {
     return (a.timestamp || 0) - (b.timestamp || 0);
   });
-  appState.awayFixtures = buildAwayFixturesFromMaster(appState.masterFixtures, appState.awayFixtures);
 
   var upcomingHome = getUpcomingHomeMatches();
   if (upcomingHome.length > 0) {
     var validHomeSel = upcomingHome.some(function(m) { return String(m.id) === String(appState.selectedHomeMatchId); });
     if (!validHomeSel) appState.selectedHomeMatchId = upcomingHome[0].id;
+  }
+
+  // Trigger automatic 24-hour bus allocation check on upcoming matches
+  if (typeof window.checkAuto24HourBusAllocations === "function") {
+    await window.checkAuto24HourBusAllocations();
   }
 
   saveLocalCacheOnly();
@@ -917,7 +1039,7 @@ function applyIncomingCloudState(stateData, forceApply) {
     }
   });
 
-  // Clean up any legacy duplicate homeMatches from cloud state while preserving all bookings
+  // Clean up any legacy duplicate homeMatches & awayFixtures from cloud state while preserving all bookings/EOIs
   if (Array.isArray(appState.homeMatches) && typeof deduplicateAndMergeHomeMatches === "function") {
     appState.homeMatches = deduplicateAndMergeHomeMatches(appState.homeMatches, [], appState.bookings);
     var upcomingCloudHome = getUpcomingHomeMatches();
@@ -925,6 +1047,9 @@ function applyIncomingCloudState(stateData, forceApply) {
       var hasValidSel = upcomingCloudHome.some(function(m) { return String(m.id) === String(appState.selectedHomeMatchId); });
       if (!hasValidSel) appState.selectedHomeMatchId = upcomingCloudHome[0].id;
     }
+  }
+  if (Array.isArray(appState.awayFixtures) && typeof deduplicateAndMergeAwayFixtures === "function") {
+    appState.awayFixtures = deduplicateAndMergeAwayFixtures(appState.awayFixtures, [], appState.awayRegistrations);
   }
 
   // Remove any locally selected football team IDs that were just claimed by another user
@@ -1474,12 +1599,36 @@ function updateAdminDrawerBadge() {
     return inc.status === "active_ban" && (!inc.votes || !inc.votes[curName]);
   });
   var totalAdminTasks = adminReqs.length + pendingVotes.length;
+  var showBadge = (totalAdminTasks > 0 && appState.currentUser && appState.currentUser.role === "admin");
   var badge = document.getElementById("admin-panel-badge");
   if (badge) {
     badge.textContent = totalAdminTasks;
-    badge.style.display = (totalAdminTasks > 0 && appState.currentUser && appState.currentUser.role === "admin") ? "inline-block" : "none";
+    badge.style.display = showBadge ? "inline-block" : "none";
+  }
+  var navAdminBadge = document.getElementById("nav-admin-badge");
+  if (navAdminBadge) {
+    navAdminBadge.textContent = totalAdminTasks;
+    navAdminBadge.style.display = showBadge ? "inline-block" : "none";
   }
 }
+
+window.setLoginInputsDisabled = function(disabled) {
+  var ids = [
+    "login-username",
+    "login-password-input",
+    "quick-unlock-pin-input",
+    "reg-first-name",
+    "reg-last-name",
+    "reg-email",
+    "reg-password",
+    "reg-password-confirm",
+    "reg-verify-code-input"
+  ];
+  ids.forEach(function(id) {
+    var el = document.getElementById(id);
+    if (el) el.disabled = !!disabled;
+  });
+};
 
 // --- AUTH, REGISTRATION & QUICK-UNLOCK ENGINE ---
 function getSettingsForMemberNo(memberNo) {
@@ -1756,6 +1905,14 @@ window.setUserSession = function(name, role, memberNo) {
   if (navHome) navHome.classList.add("active");
 
   document.getElementById("bottom-bar").style.display = "flex";
+  if (typeof window.setLoginInputsDisabled === "function") {
+    window.setLoginInputsDisabled(true);
+  }
+
+  var navAdmin = document.getElementById("nav-admin");
+  if (navAdmin) {
+    navAdmin.style.display = (actualRole === "admin") ? "flex" : "none";
+  }
 
   var adminBar = document.getElementById("admin-bar");
   var isAdminTestingMember = false;
@@ -2310,12 +2467,17 @@ window.handleLogout = function() {
   appState.currentUser = null;
   var adminBar = document.getElementById("admin-bar");
   if (adminBar) adminBar.style.display = "none";
+  var navAdmin = document.getElementById("nav-admin");
+  if (navAdmin) navAdmin.style.display = "none";
   var bottomBar = document.getElementById("bottom-bar");
   if (bottomBar) bottomBar.style.display = "none";
   var deactGuard = document.getElementById("child-deactivated-guard");
   if (deactGuard) deactGuard.style.display = "none";
   var holdingOverlay = document.getElementById("u18-holding-screen");
   if (holdingOverlay) holdingOverlay.style.display = "none";
+  if (typeof window.setLoginInputsDisabled === "function") {
+    window.setLoginInputsDisabled(false);
+  }
 
   var views = document.querySelectorAll(".tab-view");
   views.forEach(function(v) { v.classList.remove("active"); });
@@ -2454,10 +2616,14 @@ window.applyAppModules = function() {
   var navFundraiser = document.getElementById("nav-fundraiser");
   var navComms = document.getElementById("nav-comms");
   var navProfile = document.getElementById("nav-profile");
+  var navAdmin = document.getElementById("nav-admin");
 
   if (navTravel) navTravel.style.display = mods.travel ? "flex" : "none";
   if (navFundraiser) navFundraiser.style.display = mods.fundraiser ? "flex" : "none";
   if (navProfile) navProfile.style.display = mods.duesAndPass ? "flex" : "none";
+  if (navAdmin) {
+    navAdmin.style.display = (appState.currentUser && appState.currentUser.role === "admin") ? "flex" : "none";
+  }
 
   var commsAny = mods.commsBusChat || mods.commsPrivateDms || mods.commsHelpdesk;
   if (navComms) navComms.style.display = commsAny ? "flex" : "none";
@@ -2525,12 +2691,12 @@ window.renderAdminModulesManager = function() {
 
       "<div class='form-group' style='margin-bottom:6px;'>" +
         "<label class='form-label' style='font-size:9px;'>Club / Branch Name</label>" +
-        "<input type='text' id='admin-branding-name' class='form-input' value='" + (id.clubName || "") + "' style='padding:6px; font-size:11px;' />" +
+        "<input type='text' id='admin-branding-name' class='form-input' autocomplete='off' value='" + (id.clubName || "") + "' style='padding:6px; font-size:11px;' />" +
       "</div>" +
 
       "<div class='form-group' style='margin-bottom:8px;'>" +
         "<label class='form-label' style='font-size:9px;'>Sub-Heading / Tagline</label>" +
-        "<input type='text' id='admin-branding-sub' class='form-input' value='" + (id.subTitle || "") + "' style='padding:6px; font-size:11px;' />" +
+        "<input type='text' id='admin-branding-sub' class='form-input' autocomplete='off' value='" + (id.subTitle || "") + "' style='padding:6px; font-size:11px;' />" +
       "</div>" +
 
       "<button class='btn btn-gold btn-sm' style='width:100%; font-size:10px;' onclick='window.saveClubBranding()'>💾 Save Club Identity</button>" +
@@ -2826,28 +2992,134 @@ function renderAdminActivePane(toolId) {
   }
 }
 
-// --- PANE 1: BUSES, ROUTES & DOOR MANIFEST ---
+// --- PANE 1: SMART HOME BUS ALLOCATOR, RESERVED SEATS, FREE BUS & DOOR MANIFEST ---
+function isCoxhoePickup(stopName) {
+  return String(stopName || "").toLowerCase().indexOf("coxhoe") !== -1;
+}
+
+function getBusPublicCapacity(bus) {
+  var cap = parseInt(bus && bus.capacity, 10);
+  if (isNaN(cap) || cap <= 0) cap = 53;
+  var reserved = Math.max(0, parseInt(bus && bus.adminReservedSeats, 10) || 0);
+  return Math.max(0, cap - reserved);
+}
+
+function getBusReservedCapacity(bus) {
+  return Math.max(0, parseInt(bus && bus.adminReservedSeats, 10) || 0);
+}
+
+function isMatchFreeBus(match, preferredBusId) {
+  var buses = (match && Array.isArray(match.buses)) ? match.buses : [];
+  if (buses.length === 0) return false;
+  if (preferredBusId && preferredBusId !== "none") {
+    var prefBus = buses.find(function(b, idx) {
+      return String(b.busId || (idx + 1)) === String(preferredBusId);
+    });
+    if (prefBus && prefBus.isFreeBus) return true;
+  }
+  return buses.some(function(b) { return !!b.isFreeBus; }) && buses.every(function(b) { return !!b.isFreeBus; }) || (buses.length === 1 && !!buses[0].isFreeBus) || (buses[0] && !!buses[0].isFreeBus && (!preferredBusId || preferredBusId === "none" || String(preferredBusId) === "1"));
+}
+
+function getMatchPoolCapacityStats(match) {
+  var buses = (match && Array.isArray(match.buses) && match.buses.length > 0)
+    ? match.buses
+    : createDefaultHomeMatchBuses(match ? match.competition : "Premier League");
+  var bus1 = buses[0];
+  var bus1PublicCap = getBusPublicCapacity(bus1);
+  var totalPublicCap = 0;
+  var totalReservedCap = 0;
+  var totalCap = 0;
+
+  buses.forEach(function(b) {
+    var cap = parseInt(b.capacity, 10) || 53;
+    totalCap += cap;
+    totalPublicCap += getBusPublicCapacity(b);
+    totalReservedCap += getBusReservedCapacity(b);
+  });
+
+  var matchBookings = (appState.bookings || []).filter(function(b) {
+    return b && match && String(b.matchId) === String(match.id);
+  });
+
+  var villageBooked = 0;
+  var coxhoeBooked = 0;
+  var coxhoeLockedOnBus1 = 0;
+  var reservedBooked = 0;
+
+  matchBookings.forEach(function(b) {
+    var seats = (b.adults || 0) + (b.juniors || 0);
+    if (seats <= 0) seats = 1;
+    if (b.isAdminReserved) {
+      reservedBooked += seats;
+    } else if (isCoxhoePickup(b.stop)) {
+      coxhoeBooked += seats;
+      if (b.manualBusOverride && String(b.busId || 1) === String(bus1.busId || 1)) {
+        coxhoeLockedOnBus1 += seats;
+      }
+    } else {
+      villageBooked += seats;
+    }
+  });
+
+  var totalPublicBooked = villageBooked + coxhoeBooked;
+  var remainingCoxhoeSeats = Math.max(0, totalPublicCap - totalPublicBooked);
+  var bus1NonFlexible = villageBooked + coxhoeLockedOnBus1;
+  var remainingVillageSeats = Math.max(0, Math.min(bus1PublicCap - bus1NonFlexible, remainingCoxhoeSeats));
+  var remainingReservedSeats = Math.max(0, totalReservedCap - reservedBooked);
+
+  return {
+    buses: buses,
+    bus1: bus1,
+    totalCap: totalCap,
+    bus1PublicCap: bus1PublicCap,
+    totalPublicCap: totalPublicCap,
+    totalReservedCap: totalReservedCap,
+    villageBooked: villageBooked,
+    coxhoeBooked: coxhoeBooked,
+    totalPublicBooked: totalPublicBooked,
+    reservedBooked: reservedBooked,
+    remainingVillageSeats: remainingVillageSeats,
+    remainingCoxhoeSeats: remainingCoxhoeSeats,
+    remainingReservedSeats: remainingReservedSeats
+  };
+}
+
+function getAllStopsForMatch(match) {
+  var buses = (match && Array.isArray(match.buses) && match.buses.length > 0) ? match.buses : createDefaultHomeMatchBuses("Premier League");
+  var seen = {};
+  var out = [];
+  buses.forEach(function(b) {
+    (b.stops && b.stops.length > 0 ? b.stops : DEFAULT_STOPS).forEach(function(s) {
+      if (!s || !s.name) return;
+      var k = s.name.trim().toLowerCase();
+      if (!seen[k]) {
+        seen[k] = true;
+        out.push(s);
+      }
+    });
+  });
+  return out.length > 0 ? out : DEFAULT_STOPS;
+}
+
 function healOrphanedPassengerBookings() {
   if (!appState || !appState.homeMatches || !appState.bookings) return;
   var fixedCount = 0;
 
   appState.homeMatches.forEach(function(match) {
-    if (!match.buses) return;
-    match.buses.forEach(function(bus) {
-      var validStops = (bus.stops && bus.stops.length > 0) ? bus.stops.map(function(s) { return s.name.trim().toLowerCase(); }) : [];
-      if (validStops.length === 0) return;
+    if (!match.buses || match.buses.length === 0) return;
+    var allValidStops = getAllStopsForMatch(match).map(function(s) { return s.name.trim().toLowerCase(); });
+    if (allValidStops.length === 0) return;
 
-      var matchBookings = appState.bookings.filter(function(b) {
-        return String(b.matchId) === String(match.id) && (b.busId || 1) === (bus.busId || 1);
-      });
+    var matchBookings = appState.bookings.filter(function(b) {
+      return String(b.matchId) === String(match.id);
+    });
 
-      matchBookings.forEach(function(b) {
-        var cleanBookingStop = b.stop ? b.stop.split("(")[0].trim().toLowerCase() : "";
-        if (validStops.indexOf(cleanBookingStop) === -1) {
-          b.stop = bus.stops[0].name;
-          fixedCount++;
-        }
-      });
+    matchBookings.forEach(function(b) {
+      var cleanBookingStop = b.stop ? b.stop.split("(")[0].trim().toLowerCase() : "";
+      if (allValidStops.indexOf(cleanBookingStop) === -1) {
+        b.stop = getAllStopsForMatch(match)[0].name;
+        fixedCount++;
+      }
     });
   });
 
@@ -2902,10 +3174,7 @@ window.renderAdminBusesTool = function() {
 
   busesContainer.innerHTML = "";
   if (!selectedMatch.buses || selectedMatch.buses.length === 0) {
-    selectedMatch.buses = [{
-      busId: 1, title: "Bus 1 (Main Village Route)", subtitle: "Official Branch Travel • Stadium of Light",
-      capacity: 53, adultFare: 12.00, juniorFare: 8.00, isFreeBus: false, stops: JSON.parse(JSON.stringify(DEFAULT_STOPS))
-    }];
+    selectedMatch.buses = createDefaultHomeMatchBuses(selectedMatch.competition);
   }
 
   var isOpen = (selectedMatch.bookingStatus === "open");
@@ -2920,6 +3189,9 @@ window.renderAdminBusesTool = function() {
   busesContainer.insertAdjacentHTML("beforeend", statusCard);
 
   selectedMatch.buses.forEach(function(bus, idx) {
+    if (!bus.busId) bus.busId = idx + 1;
+    var reservedSeats = getBusReservedCapacity(bus);
+    var publicCap = getBusPublicCapacity(bus);
     var card = document.createElement("div");
     card.className = "admin-card mt-2";
     
@@ -2927,23 +3199,40 @@ window.renderAdminBusesTool = function() {
     (bus.stops || DEFAULT_STOPS).forEach(function(s, sIdx) {
       stopsHtml += 
         "<div style='display:flex; gap:6px; margin-bottom:6px;'>" +
-          "<input type='text' class='form-input' style='flex:2; padding:4px 6px; font-size:11px;' value='" + s.name + "' onchange='window.updateBusStopField(\"" + selectedMatch.id + "\", " + idx + ", " + sIdx + ", \"name\", this.value)'>" +
-          "<input type='text' class='form-input' style='flex:1; padding:4px 6px; font-size:11px;' value='" + s.time + "' onchange='window.updateBusStopField(\"" + selectedMatch.id + "\", " + idx + ", " + sIdx + ", \"time\", this.value)'>" +
+          "<input type='text' class='form-input' autocomplete='off' style='flex:2; padding:4px 6px; font-size:11px;' value='" + s.name + "' onchange='window.updateBusStopField(\"" + selectedMatch.id + "\", " + idx + ", " + sIdx + ", \"name\", this.value)'>" +
+          "<input type='text' class='form-input' autocomplete='off' style='flex:1; padding:4px 6px; font-size:11px;' value='" + s.time + "' onchange='window.updateBusStopField(\"" + selectedMatch.id + "\", " + idx + ", " + sIdx + ", \"time\", this.value)'>" +
           "<button class='btn btn-outline btn-sm' style='padding:2px 8px; color:#ef4444; border-color:#ef4444;' onclick='window.deleteStopFromBus(\"" + selectedMatch.id + "\", " + idx + ", " + sIdx + ")'>✕</button>" +
         "</div>";
     });
 
+    var routeBadge = (idx === 0)
+      ? "<span style='font-size:9px; color:var(--green); font-weight:700;'>All Villages + Coxhoe</span>"
+      : "<span style='font-size:9px; color:var(--safc-gold); font-weight:700;'>Coxhoe Pick-up Only</span>";
+
     card.innerHTML = 
       "<div class='flex-between'>" +
-        "<strong style='color:var(--safc-gold); font-size:12px;'>🚌 Coach #" + (idx + 1) + ": " + bus.title + "</strong>" +
+        "<div><strong style='color:var(--safc-gold); font-size:12px;'>🚌 Coach #" + (idx + 1) + ": " + bus.title + "</strong> " + (bus.isFreeBus ? "<span class='badge-gold' style='background:var(--green); color:#000; margin-left:4px;'>FREE</span>" : "") + "<div>" + routeBadge + " • Public Capacity: <strong>" + publicCap + "</strong></div></div>" +
         (selectedMatch.buses.length > 1 ? "<button class='btn btn-outline btn-sm' style='padding:2px 6px; font-size:9px; color:#ef4444; border-color:#ef4444;' onclick='window.adminRemoveBus(\"" + selectedMatch.id + "\", " + idx + ")'>Remove Bus</button>" : "") +
       "</div>" +
-      "<div class='form-group mt-2'><label class='form-label'>Bus Name (Title)</label><input type='text' class='form-input' value='" + bus.title + "' onchange='window.updateBusField(\"" + selectedMatch.id + "\", " + idx + ", \"title\", this.value)' /></div>" +
-      "<div class='form-group'><label class='form-label'>Subtitle / Route Note</label><input type='text' class='form-input' value='" + bus.subtitle + "' onchange='window.updateBusField(\"" + selectedMatch.id + "\", " + idx + ", \"subtitle\", this.value)' /></div>" +
+      "<div class='form-group mt-2'><label class='form-label'>Bus Name (Title)</label><input type='text' class='form-input' autocomplete='off' value='" + bus.title + "' onchange='window.updateBusField(\"" + selectedMatch.id + "\", " + idx + ", \"title\", this.value)' /></div>" +
+      "<div class='form-group'><label class='form-label'>Subtitle / Route Note</label><input type='text' class='form-input' autocomplete='off' value='" + bus.subtitle + "' onchange='window.updateBusField(\"" + selectedMatch.id + "\", " + idx + ", \"subtitle\", this.value)' /></div>" +
       "<div style='display:grid; grid-template-columns:1fr 1fr 1fr; gap:6px; margin-bottom:8px;'>" +
-        "<div><label class='form-label'>Capacity</label><input type='number' class='form-input' min='10' max='85' value='" + bus.capacity + "' onchange='window.updateBusField(\"" + selectedMatch.id + "\", " + idx + ", \"capacity\", parseInt(this.value)||53)' /></div>" +
+        "<div><label class='form-label'>Capacity</label><input type='number' class='form-input' min='10' max='85' value='" + bus.capacity + "' onchange='window.updateBusField(\"" + selectedMatch.id + "\", " + idx + ", \"capacity\", parseInt(this.value, 10)||53)' /></div>" +
         "<div><label class='form-label'>Adult Fare (£)</label><input type='number' class='form-input' step='0.50' value='" + bus.adultFare + "' onchange='window.updateBusField(\"" + selectedMatch.id + "\", " + idx + ", \"adultFare\", parseFloat(this.value)||12)' /></div>" +
         "<div><label class='form-label'>Junior Fare (£)</label><input type='number' class='form-input' step='0.50' value='" + bus.juniorFare + "' onchange='window.updateBusField(\"" + selectedMatch.id + "\", " + idx + ", \"juniorFare\", parseFloat(this.value)||8)' /></div>" +
+      "</div>" +
+      "<div style='background:#0f172a; padding:8px; border-radius:6px; border:1px solid #334155; margin-bottom:8px;'>" +
+        "<div style='display:grid; grid-template-columns:1fr 1fr; gap:8px; align-items:center; margin-bottom:6px;'>" +
+          "<div><label class='form-label' style='font-size:9px;'>Admin Reserved Seats</label><input type='number' class='form-input' min='0' max='" + (bus.capacity || 53) + "' value='" + reservedSeats + "' style='padding:4px 6px; font-size:11px;' onchange='window.updateBusField(\"" + selectedMatch.id + "\", " + idx + ", \"adminReservedSeats\", Math.max(0, parseInt(this.value, 10)||0))' /></div>" +
+          "<label style='display:flex; align-items:center; gap:6px; font-size:10px; color:#e2e8f0; cursor:pointer; margin-top:12px;'>" +
+            "<input type='checkbox' " + (bus.reservedSeatsFree ? "checked" : "") + " onchange='window.updateBusField(\"" + selectedMatch.id + "\", " + idx + ", \"reservedSeatsFree\", !!this.checked)' />" +
+            "<span>Reserved seats are Free</span>" +
+          "</label>" +
+        "</div>" +
+        "<label style='display:flex; align-items:center; gap:8px; font-size:11px; color:var(--green); font-weight:700; cursor:pointer; border-top:1px solid #1e293b; padding-top:6px;'>" +
+          "<input type='checkbox' " + (bus.isFreeBus ? "checked" : "") + " onchange='window.updateBusField(\"" + selectedMatch.id + "\", " + idx + ", \"isFreeBus\", !!this.checked)' />" +
+          "<span>🎉 Free Bus (Member Reward — £0 Bypass)</span>" +
+        "</label>" +
       "</div>" +
       "<div style='border-top:1px solid #334155; padding-top:8px;'>" +
         "<div class='flex-between mb-2'><label class='form-label' style='margin-bottom:0;'>Timetable Stops for " + bus.title + "</label><button class='btn btn-outline btn-sm' style='padding:2px 8px; font-size:9px;' onclick='window.addStopToBus(\"" + selectedMatch.id + "\", " + idx + ")'>+ Add Stop</button></div>" +
@@ -2966,7 +3255,7 @@ window.adminToggleBookingStatus = function(matchId) {
   var isOpen = (match.bookingStatus === "open");
   window.sendBackgroundPushNotification({
     channel: "homeBusOpenClose",
-    title: isOpen ? "🚌 Coach Booking Open: " + match.opponent + " (H)" : "🔒 Coach Booking Closed: " + match.opponent + " (H)",
+    title: isOpen ? "🚌 Home Bus Now Open: " + match.opponent + " (H)" : "🚌 Home Bus Closed: " + match.opponent + " (H)",
     body: isOpen
       ? "Branch coach seats are now open for Sunderland vs " + match.opponent + " on " + match.date + "."
       : "Coach bookings for Sunderland vs " + match.opponent + " are now closed.",
@@ -2983,6 +3272,7 @@ window.updateBusField = function(matchId, busIdx, field, val) {
   if (match && match.buses && match.buses[busIdx]) {
     match.buses[busIdx][field] = val;
     saveState();
+    window.renderAdminBusesTool();
     renderBusBookingView();
     renderHUDView();
   }
@@ -3063,15 +3353,24 @@ window.adminAddBusToSelectedMatch = function() {
   if (!match) return;
 
   var newIndex = (match.buses || []).length + 1;
+  var coxhoeOnlyStops = [{ id: 1, name: "Coxhoe Londis Shop", time: "12:30" }];
   match.buses.push({
-    busId: newIndex, title: "Bus " + newIndex + " (Auxiliary Route)", subtitle: "Official Branch Travel • Stadium of Light",
-    capacity: 53, adultFare: 12.00, juniorFare: 8.00, isFreeBus: false, stops: JSON.parse(JSON.stringify(DEFAULT_STOPS))
+    busId: newIndex,
+    title: "Bus " + newIndex + " (Coxhoe Express)",
+    subtitle: "Coxhoe Pick-up Only • Stadium of Light",
+    capacity: 53,
+    adminReservedSeats: 0,
+    reservedSeatsFree: false,
+    adultFare: 12.00,
+    juniorFare: 8.00,
+    isFreeBus: false,
+    stops: coxhoeOnlyStops
   });
 
   saveState();
   window.renderAdminBusesTool();
   renderBusBookingView();
-  alert("✓ Bus " + newIndex + " added to fleet.");
+  alert("✓ Bus " + newIndex + " (Coxhoe Pick-up Only) added to fleet.");
 };
 
 window.adminRemoveBus = function(matchId, busIdx) {
@@ -3079,7 +3378,15 @@ window.adminRemoveBus = function(matchId, busIdx) {
   if (!match || !match.buses || match.buses.length <= 1) return;
 
   if (confirm("Remove this bus from Sunderland vs " + match.opponent + "?")) {
+    var removedBusId = match.buses[busIdx].busId || (busIdx + 1);
     match.buses.splice(busIdx, 1);
+    // Reassign any passengers on the removed bus back to Bus 1
+    (appState.bookings || []).forEach(function(b) {
+      if (String(b.matchId) === String(matchId) && String(b.busId) === String(removedBusId)) {
+        b.busId = match.buses[0].busId || 1;
+        b.manualBusOverride = false;
+      }
+    });
     saveState();
     window.renderAdminBusesTool();
     renderBusBookingView();
@@ -3090,53 +3397,295 @@ function renderAdminAllocationPreviewForMatch(match) {
   var summaryBox = document.getElementById("admin-allocation-status-summary");
   if (!summaryBox) return;
 
-  var matchBookings = appState.bookings.filter(function(b) { return String(b.matchId) === String(match.id); });
-  var totalBooked = 0;
-  matchBookings.forEach(function(b) { totalBooked += ((b.adults || 0) + (b.juniors || 0)); });
-
-  var totalCap = 0;
-  (match.buses || []).forEach(function(b) { totalCap += (b.capacity || 53); });
+  var stats = getMatchPoolCapacityStats(match);
+  var perBusLines = stats.buses.map(function(b, idx) {
+    var bId = b.busId || (idx + 1);
+    var assigned = (appState.bookings || []).filter(function(bk) {
+      return String(bk.matchId) === String(match.id) && String(bk.busId || 1) === String(bId);
+    }).reduce(function(sum, bk) { return sum + ((bk.adults || 0) + (bk.juniors || 0) || 1); }, 0);
+    var pubCap = getBusPublicCapacity(b);
+    var resCap = getBusReservedCapacity(b);
+    return "• <strong>Bus #" + bId + "</strong> (" + (idx === 0 ? "Villages + Coxhoe" : "Coxhoe Only") + "): <strong>" + assigned + " / " + pubCap + " Public</strong>" + (resCap > 0 ? " + " + resCap + " Admin Reserved (" + (b.reservedSeatsFree ? "Free" : "Paid") + ")" : "") + (b.isFreeBus ? " • <span style='color:var(--green); font-weight:800;'>FREE BUS</span>" : "");
+  }).join("<br>");
 
   summaryBox.innerHTML = 
-    "<div class='flex-between'><strong>Match: Sunderland vs " + match.opponent + "</strong><span style='color:var(--green); font-weight:800; font-size:10px;'>🟢 Auto-Scheduled T-24h</span></div>" +
+    "<div class='flex-between'><strong>Match: Sunderland vs " + match.opponent + "</strong><span style='color:var(--green); font-weight:800; font-size:10px;'>" + (match.autoAllocatedAt24h ? "✓ Allocated" : "🟢 Auto-Scheduled T-24h") + "</span></div>" +
     "<div style='background:#1e293b; padding:8px; border-radius:6px; margin-top:6px; font-size:10px; line-height:1.6;'>" +
-      "• Total Bookings Registered: <strong>" + totalBooked + " Seats</strong> (Total Capacity: " + totalCap + ")<br>" +
-      "• Safety Cushion: <strong>2 Seats Reserved for Committee</strong>" +
+      "• Pool Bookings: <strong>" + stats.totalPublicBooked + " / " + stats.totalPublicCap + " Public Seats</strong> (" + stats.villageBooked + " Village, " + stats.coxhoeBooked + " Coxhoe)<br>" +
+      "• Admin Reserved Seats: <strong>" + stats.reservedBooked + " / " + stats.totalReservedCap + " Used</strong><br>" +
+      perBusLines +
     "</div>";
 }
 
-window.adminRunAllocationBackup = function() {
+// Smart Home Bus Allocator:
+// 0. Preserve manualBusOverride bookings first
+// 1. Assign non-Coxhoe village pick-ups (Cassop, Q'Hill, Kelloe, etc.) to Bus 1 first
+// 2. Keep linked family members (bookedBy / friendsAndFamily parent-child) on the same bus wherever possible
+// 3. Assign Coxhoe pick-ups by busPreference while seats remain, overflowing remaining Coxhoe members to available buses
+window.runSmartBusAllocator = async function(matchId, opts) {
+  opts = opts || {};
+  var match = (appState.homeMatches || []).find(function(m) { return String(m.id) === String(matchId); });
+  if (!match) return { allocatedCount: 0, notifiedCount: 0 };
+
+  var buses = (match.buses && match.buses.length > 0) ? match.buses : createDefaultHomeMatchBuses(match.competition);
+  buses.forEach(function(b, idx) { if (!b.busId) b.busId = idx + 1; });
+
+  var bus1Id = buses[0].busId || 1;
+  var remainingPublic = {};
+  var remainingTotal = {};
+  buses.forEach(function(b) {
+    remainingPublic[String(b.busId)] = getBusPublicCapacity(b);
+    remainingTotal[String(b.busId)] = parseInt(b.capacity, 10) || 53;
+  });
+
+  var matchBookings = (appState.bookings || []).filter(function(b) {
+    return b && String(b.matchId) === String(match.id);
+  });
+  if (matchBookings.length === 0) {
+    return { allocatedCount: 0, notifiedCount: 0 };
+  }
+
+  var seatsFor = function(b) {
+    var s = (b.adults || 0) + (b.juniors || 0);
+    return s > 0 ? s : 1;
+  };
+
+  var consumeSeat = function(busId, count, isReserved) {
+    var key = String(busId);
+    if (remainingTotal[key] !== undefined) remainingTotal[key] = Math.max(0, remainingTotal[key] - count);
+    if (!isReserved && remainingPublic[key] !== undefined) {
+      remainingPublic[key] = Math.max(0, remainingPublic[key] - count);
+    }
+  };
+
+  var hasBusSpace = function(busId, count, isReserved) {
+    var key = String(busId);
+    if (isReserved) return (remainingTotal[key] || 0) >= count;
+    return (remainingPublic[key] || 0) >= count;
+  };
+
+  // Step 0: Lock manually reassigned bookings so allocator never overwrites manualBusOverride
+  var dynamicBookings = [];
+  matchBookings.forEach(function(b) {
+    if (b.manualBusOverride) {
+      var assigned = b.busId || bus1Id;
+      if (!buses.some(function(bus) { return String(bus.busId) === String(assigned); })) {
+        assigned = bus1Id;
+        b.busId = bus1Id;
+      }
+      consumeSeat(assigned, seatsFor(b), !!b.isAdminReserved);
+    } else {
+      dynamicBookings.push(b);
+    }
+  });
+
+  // Build family/party groups so linked family members (parent + U18 child, or same bookedBy) stay together
+  var findFamilyGroupKey = function(booking) {
+    var pName = String(booking.name || "").toLowerCase();
+    var booker = String(booking.bookedBy || booking.name || "").toLowerCase();
+    // Check if this passenger is linked as Parent/Child in friendsAndFamily with another booked passenger
+    var fnfLink = (appState.friendsAndFamily || []).find(function(f) {
+      var isFam = f && f.status === "approved" && (f.relation === "Child" || f.relation === "Parent" || f.relation === "Son" || f.relation === "Daughter" || f.type === "Child");
+      if (!isFam) return false;
+      var o = String(f.owner || "").toLowerCase();
+      var t = String(f.targetName || "").toLowerCase();
+      return o === pName || t === pName;
+    });
+    if (fnfLink) {
+      var pair = [String(fnfLink.owner || "").toLowerCase(), String(fnfLink.targetName || "").toLowerCase()].sort();
+      return "fam:" + pair.join("|");
+    }
+    return "booker:" + booker;
+  };
+
+  var groupMap = {};
+  var groups = [];
+  dynamicBookings.forEach(function(b) {
+    var key = findFamilyGroupKey(b);
+    if (!groupMap[key]) {
+      groupMap[key] = { key: key, bookings: [], totalSeats: 0, hasVillage: false, prefBusId: null, isReserved: !!b.isAdminReserved };
+      groups.push(groupMap[key]);
+    }
+    var grp = groupMap[key];
+    grp.bookings.push(b);
+    grp.totalSeats += seatsFor(b);
+    if (!isCoxhoePickup(b.stop)) grp.hasVillage = true;
+    if (b.isAdminReserved) grp.isReserved = true;
+    if (!grp.prefBusId && b.busPreference && b.busPreference !== "none") {
+      grp.prefBusId = String(b.busPreference);
+    }
+  });
+
+  var assignGroupToBus = function(grp, busId) {
+    grp.bookings.forEach(function(b) {
+      b.busId = Number(busId) || busId;
+      consumeSeat(busId, seatsFor(b), !!b.isAdminReserved);
+    });
+  };
+
+  var assignGroupWithFallback = function(grp, candidateBusIds) {
+    // Try keeping the entire family group together on the first candidate bus with enough space
+    for (var i = 0; i < candidateBusIds.length; i++) {
+      var cId = candidateBusIds[i];
+      if (hasBusSpace(cId, grp.totalSeats, grp.isReserved)) {
+        assignGroupToBus(grp, cId);
+        return;
+      }
+    }
+    // Fallback: place individual bookings into the first candidate bus with room
+    grp.bookings.forEach(function(b) {
+      var s = seatsFor(b);
+      var placed = false;
+      for (var j = 0; j < candidateBusIds.length; j++) {
+        var cId = candidateBusIds[j];
+        if (hasBusSpace(cId, s, !!b.isAdminReserved)) {
+          b.busId = Number(cId) || cId;
+          consumeSeat(cId, s, !!b.isAdminReserved);
+          placed = true;
+          break;
+        }
+      }
+      if (!placed) {
+        var fallbackId = candidateBusIds[0] || bus1Id;
+        b.busId = Number(fallbackId) || fallbackId;
+        consumeSeat(fallbackId, s, !!b.isAdminReserved);
+      }
+    });
+  };
+
+  var allBusIds = buses.map(function(b) { return String(b.busId); });
+
+  // Step 1: Village groups (non-Coxhoe pick-ups) ALWAYS go to Bus 1 first
+  var villageGroups = groups.filter(function(g) { return g.hasVillage; });
+  villageGroups.forEach(function(grp) {
+    assignGroupToBus(grp, bus1Id);
+  });
+
+  // Step 2: Coxhoe groups WITH an explicit bus preference (Bus 1 or Bus 2)
+  var coxhoePrefGroups = groups.filter(function(g) { return !g.hasVillage && g.prefBusId; });
+  coxhoePrefGroups.forEach(function(grp) {
+    var order = [];
+    if (allBusIds.indexOf(grp.prefBusId) !== -1) order.push(grp.prefBusId);
+    allBusIds.forEach(function(id) { if (order.indexOf(id) === -1) order.push(id); });
+    assignGroupWithFallback(grp, order);
+  });
+
+  // Step 3: Coxhoe groups with No Preference -> fill available buses (preferring Bus 2 for overflow/balance when Bus 1 is full or multi-bus)
+  var coxhoeNoPrefGroups = groups.filter(function(g) { return !g.hasVillage && !g.prefBusId; });
+  coxhoeNoPrefGroups.forEach(function(grp) {
+    // Prefer Bus 1 while it has space, overflow automatically to Bus 2+ when Bus 1 is full
+    assignGroupWithFallback(grp, allBusIds);
+  });
+
+  match.lastAllocatedAt = new Date().toISOString();
+  if (opts.isAuto) {
+    match.autoAllocatedAt24h = match.lastAllocatedAt;
+  }
+
+  saveLocalCacheOnly();
+  if (!opts.skipCloudPush) {
+    await window.pushMasterStateToCloud();
+  }
+
+  var notifiedMembers = {};
+  var notifiedCount = 0;
+  if (!opts.silent) {
+    matchBookings.forEach(function(b) {
+      var recipient = b.bookedBy || b.name;
+      if (!recipient || notifiedMembers[recipient]) return;
+      notifiedMembers[recipient] = true;
+
+      var stopText = getDynamicStopDisplay(match.id, b.busId, b.stop);
+      window.sendBackgroundPushNotification({
+        channel: "busConfirmed",
+        title: "✅ Bus Confirmed: " + match.opponent + " (H)",
+        body: "You are confirmed on Bus #" + (b.busId || 1) + ". Pickup: " + stopText + ".",
+        targetTab: "view-travel",
+        targetMemberName: recipient
+      });
+      notifiedCount++;
+    });
+  }
+
+  return { allocatedCount: matchBookings.length, notifiedCount: notifiedCount };
+};
+
+window.checkAuto24HourBusAllocations = async function(nowMs) {
+  var now = (typeof nowMs === "number") ? nowMs : Date.now();
+  var twentyFourHoursMs = 24 * 60 * 60 * 1000;
+  var upcoming = getUpcomingHomeMatches();
+  var ranAny = false;
+
+  for (var i = 0; i < upcoming.length; i++) {
+    var m = upcoming[i];
+    if (m.autoAllocatedAt24h) continue;
+    var kickoff = getHomeMatchTimestamp(m);
+    if (isNaN(kickoff)) continue;
+    var msUntilKickoff = kickoff - now;
+    if (msUntilKickoff <= twentyFourHoursMs && msUntilKickoff > -(3 * 60 * 60 * 1000)) {
+      var hasBookings = (appState.bookings || []).some(function(b) { return b && String(b.matchId) === String(m.id); });
+      if (hasBookings) {
+        await window.runSmartBusAllocator(m.id, { isAuto: true });
+        ranAny = true;
+      }
+    }
+  }
+  return ranAny;
+};
+
+window.adminRunAllocationBackup = async function() {
   var matchSelect = document.getElementById("admin-bus-match-select");
   var mId = matchSelect ? matchSelect.value : appState.selectedHomeMatchId;
-  var match = (appState.homeMatches || []).find(function(m) { return String(m.id) === String(mId); }) || appState.homeMatches[0];
+  var match = (appState.homeMatches || []).find(function(m) { return String(m.id) === String(mId); }) || getUpcomingHomeMatches()[0] || appState.homeMatches[0];
   if (!match) return;
 
   var matchBookings = (appState.bookings || []).filter(function(b) { return String(b.matchId) === String(match.id); });
   if (matchBookings.length === 0) {
-    alert("⚡ Cutoff executed, but no passengers are booked on " + match.opponent + " (H) yet.");
+    alert("⚡ Allocator executed, but no passengers are booked on " + match.opponent + " (H) yet.");
     return;
   }
 
-  var notifiedMembers = {};
-  var count = 0;
+  var res = await window.runSmartBusAllocator(match.id, { isManual: true });
+  window.renderAdminBusesTool();
+  renderBusBookingView();
+  alert("⚡ Bus allocator completed for " + match.opponent + " (H)! " + res.allocatedCount + " booking(s) assigned and confirmation sent to " + res.notifiedCount + " member(s).");
+};
 
-  matchBookings.forEach(function(b) {
-    var recipient = b.bookedBy || b.name;
-    if (!recipient || notifiedMembers[recipient]) return;
-    notifiedMembers[recipient] = true;
+window.adminReassignBookingBus = async function(bookingId, newBusId) {
+  var booking = (appState.bookings || []).find(function(b) { return String(b.id) === String(bookingId); });
+  if (!booking) return;
 
-    var stopText = getDynamicStopDisplay(match.id, b.busId, b.stop);
+  var match = (appState.homeMatches || []).find(function(m) { return String(m.id) === String(booking.matchId); });
+  var targetBusNum = parseInt(newBusId, 10) || 1;
+  var prevBusNum = parseInt(booking.busId, 10) || 1;
+
+  booking.busId = targetBusNum;
+  booking.manualBusOverride = true;
+
+  saveLocalCacheOnly();
+  await window.pushMasterStateToCloud();
+
+  if (sbClient) {
+    sbClient.from("bus_bookings").update({ bus_id: booking.busId }).eq("id", booking.id).then(function() {});
+  }
+
+  if (prevBusNum !== targetBusNum) {
+    var targetBusObj = match && match.buses ? match.buses.find(function(b) { return String(b.busId) === String(targetBusNum); }) : null;
+    var busLabel = targetBusObj ? targetBusObj.title : ("Bus #" + targetBusNum);
     window.sendBackgroundPushNotification({
       channel: "busConfirmed",
-      title: "✅ Bus Confirmed: " + match.opponent + " (H)",
-      body: "You are confirmed on Bus #" + (b.busId || 1) + ". Pickup: " + stopText + ".",
+      title: "🚌 Bus Assignment Updated: " + (match ? match.opponent + " (H)" : "Matchday Coach"),
+      body: booking.name + " has been moved to Bus #" + targetBusNum + " (" + busLabel + ").",
       targetTab: "view-travel",
-      targetMemberName: recipient
+      targetMemberName: booking.bookedBy || booking.name
     });
-    count++;
-  });
+  }
 
-  alert("⚡ Cutoff executed! Coach # and pickup time confirmation sent to " + count + " booked member(s).");
+  if (match) {
+    renderAdminAllocationPreviewForMatch(match);
+    window.filterAdminManifest(match);
+  }
+  renderBusBookingView();
 };
 
 // --- OFFLINE DOOR CHECK-IN QUEUE ---
@@ -3189,14 +3738,7 @@ function populateManifestStopFilter(match) {
   if (!stopSelect) return;
   var currentVal = stopSelect.value || "ALL";
 
-  var stops = [];
-  if (match && match.buses) {
-    match.buses.forEach(function(b) {
-      (b.stops || DEFAULT_STOPS).forEach(function(s) {
-        if (s.name && stops.indexOf(s.name.trim()) === -1) stops.push(s.name.trim());
-      });
-    });
-  }
+  var stops = getAllStopsForMatch(match).map(function(s) { return s.name.trim(); });
 
   stopSelect.innerHTML = "<option value='ALL'>All Pickup Stops</option>";
   stops.forEach(function(stName) {
@@ -3252,7 +3794,8 @@ window.filterAdminManifest = function(match) {
   });
 
   var totalCap = 0;
-  (match.buses || []).forEach(function(b) { totalCap += (b.capacity || 53); });
+  var buses = (match.buses && match.buses.length > 0) ? match.buses : createDefaultHomeMatchBuses(match.competition);
+  buses.forEach(function(b) { totalCap += (b.capacity || 53); });
   var unboardedCount = totalPassengers - boardedCount;
 
   var headerHtml = 
@@ -3279,16 +3822,36 @@ window.filterAdminManifest = function(match) {
   } else {
     filtered.forEach(function(b) {
       var seats = (b.adults || 0) + (b.juniors || 0);
-      var resolvedStop = getDynamicStopDisplay(match.id, b.busId, b.stop);
+      var currentBusId = b.busId || 1;
+      var resolvedStop = getDynamicStopDisplay(match.id, currentBusId, b.stop);
+      var prefLabel = (b.busPreference && b.busPreference !== "none") ? (" • Pref: Bus " + b.busPreference) : "";
+      var manualBadge = b.manualBusOverride ? " <span style='font-size:9px; color:var(--safc-gold); font-weight:800;'>🔒 Manual</span>" : "";
+      var reservedBadge = b.isAdminReserved ? " <span style='font-size:9px; color:#38bdf8; font-weight:800;'>🛡️ Reserved</span>" : "";
+
+      var reassignHtml = "";
+      if (buses.length > 1) {
+        var busOpts = buses.map(function(busItem, idx) {
+          var idVal = busItem.busId || (idx + 1);
+          return "<option value='" + idVal + "' " + (String(idVal) === String(currentBusId) ? "selected" : "") + ">Bus " + idVal + "</option>";
+        }).join("");
+        reassignHtml =
+          "<select class='form-select manifest-bus-reassign-select' aria-label='Assign bus for " + b.name + "' style='width:auto; padding:3px 6px; font-size:10px; background:#0f172a;' onchange='window.adminReassignBookingBus(" + b.id + ", this.value)'>" +
+            busOpts +
+          "</select>";
+      }
+
       listHtml += 
-        "<div style='display:flex; justify-content:space-between; align-items:center; background:" + (b.boarded ? "#064e3b22" : "#1e293b") + "; border:1px solid " + (b.boarded ? "#10b98155" : "#334155") + "; padding:7px 10px; border-radius:6px; margin-bottom:5px; font-size:11px;'>" +
-          "<div>" +
-            "<strong style='color:#fff; font-size:12px;'>" + b.name + "</strong> <span style='color:var(--safc-gold); font-size:10px;'>(" + seats + " seat" + (seats > 1 ? "s" : "") + ")</span><br>" +
-            "<span style='color:#94a3b8; font-size:10px;'>🚏 " + resolvedStop + " • Coach #" + (b.busId || 1) + "</span>" +
+        "<div style='display:flex; justify-content:space-between; align-items:center; gap:6px; background:" + (b.boarded ? "#064e3b22" : "#1e293b") + "; border:1px solid " + (b.boarded ? "#10b98155" : "#334155") + "; padding:7px 10px; border-radius:6px; margin-bottom:5px; font-size:11px;'>" +
+          "<div style='flex:1; min-width:0;'>" +
+            "<strong style='color:#fff; font-size:12px;'>" + b.name + "</strong> <span style='color:var(--safc-gold); font-size:10px;'>(" + seats + " seat" + (seats > 1 ? "s" : "") + ")</span>" + manualBadge + reservedBadge + "<br>" +
+            "<span style='color:#94a3b8; font-size:10px;'>🚏 " + resolvedStop + " • Bus #" + currentBusId + prefLabel + "</span>" +
           "</div>" +
-          "<button class='btn btn-sm " + (b.boarded ? "btn-outline" : "btn-gold") + "' style='padding:5px 10px; font-size:10px; min-width:80px; font-weight:800; border-color:" + (b.boarded ? "var(--green)" : "var(--safc-gold)") + "; color:" + (b.boarded ? "var(--green)" : "#000") + ";' onclick='window.toggleBoardedById(" + b.id + ")'>" +
-            (b.boarded ? "✓ Boarded" : "Check In ➔") +
-          "</button>" +
+          "<div style='display:flex; align-items:center; gap:4px; flex-shrink:0;'>" +
+            reassignHtml +
+            "<button class='btn btn-sm " + (b.boarded ? "btn-outline" : "btn-gold") + "' style='padding:5px 8px; font-size:10px; min-width:74px; font-weight:800; border-color:" + (b.boarded ? "var(--green)" : "var(--safc-gold)") + "; color:" + (b.boarded ? "var(--green)" : "#000") + ";' onclick='window.toggleBoardedById(" + b.id + ")'>" +
+              (b.boarded ? "✓ Boarded" : "Check In ➔") +
+            "</button>" +
+          "</div>" +
         "</div>";
     });
   }
@@ -3430,8 +3993,16 @@ window.adminToggleMemberDues = function(idx, setPaid) {
   if (setPaid) {
     user.membershipSeason = appState.duesConfig.activeSeason;
     user.validUntil = "2027-07-31";
+    window.sendBackgroundPushNotification({
+      channel: "duesAndWallet",
+      title: "✓ Membership Approved & Active",
+      body: "Your " + (appState.duesConfig.activeSeason || "2026/27") + " Coxhoe Branch SAFC membership is now active!",
+      targetTab: "view-profile",
+      targetMemberName: user.name
+    });
   }
   saveState();
+  window.pushMasterStateToCloud();
   window.renderAdminSubs();
   renderHUDView();
 };
@@ -3560,6 +4131,15 @@ window.adminApproveLink = async function(reqId) {
     targetTab: "view-profile",
     targetMemberName: req.requester
   });
+  if (req.targetName && req.targetName !== req.requester) {
+    window.sendBackgroundPushNotification({
+      channel: "fnfSafeguarding",
+      title: "🛡️ U18 Safeguarding Account Approved",
+      body: "Your account has been approved by the committee and linked to " + req.requester + ". You can now access the app!",
+      targetTab: "view-hud",
+      targetMemberName: req.targetName
+    });
+  }
   alert("✓ Link approved for " + req.targetName + ".");
 };
 
@@ -3710,6 +4290,59 @@ window.exportMasterAuditCSV = function() {
 };
 
 // --- PANE 5: AWAY MATCH TICKET ALLOCATIONS ---
+function normalizeAwayRegistrationsForFixture(fixtureId) {
+  if (!Array.isArray(appState.awayRegistrations)) appState.awayRegistrations = [];
+  var changed = false;
+  var nextRegs = [];
+
+  appState.awayRegistrations.forEach(function(r, idx) {
+    if (!r || String(r.fixtureId) !== String(fixtureId)) {
+      nextRegs.push(r);
+      return;
+    }
+    // Expand any legacy multi-person party record into individual per-member rows
+    if (Array.isArray(r.party) && r.party.length > 1 && !r.individualized) {
+      changed = true;
+      var grpId = r.groupId || (r.treatAsGroup ? ("GRP-LEG-" + (r.id || idx)) : null);
+      r.party.forEach(function(entry, pIdx) {
+        var cleanName = String(entry || "").replace(/\s*\([^)]*\)\s*$/, "").trim() || r.memberName;
+        var typeMatch = String(entry || "").match(/\(([^)]+)\)/);
+        var cleanType = typeMatch ? typeMatch[1] : "Adult";
+        nextRegs.push({
+          id: (r.id ? (String(r.id) + "-" + pIdx) : ("eoi-leg-" + idx + "-" + pIdx)),
+          fixtureId: r.fixtureId,
+          memberName: cleanName,
+          memberType: cleanType,
+          submittedBy: r.submittedBy || r.memberName,
+          groupId: grpId,
+          treatAsGroup: !!r.treatAsGroup,
+          party: [cleanName + " (" + cleanType + ")"],
+          allocated: !!r.allocated,
+          outcome: r.outcome || (r.allocated ? "successful" : "pending"),
+          paid: !!r.paid,
+          paidBy: r.paidBy || null,
+          individualized: true
+        });
+      });
+    } else {
+      if (!r.id) {
+        r.id = "eoi-" + fixtureId + "-" + idx + "-" + String(r.memberName || "member").replace(/[^a-z0-9]/gi, "").toLowerCase();
+        changed = true;
+      }
+      if (!r.submittedBy) r.submittedBy = r.memberName;
+      if (!r.outcome) r.outcome = r.allocated ? "successful" : "pending";
+      r.individualized = true;
+      nextRegs.push(r);
+    }
+  });
+
+  if (changed) {
+    appState.awayRegistrations = nextRegs;
+    saveState();
+  }
+  return appState.awayRegistrations.filter(function(r) { return r && String(r.fixtureId) === String(fixtureId); });
+}
+
 window.renderAdminAwayFixture = function() {
   var sel = document.getElementById("admin-away-game-select");
   var container = document.getElementById("admin-away-fixture-manager");
@@ -3717,26 +4350,52 @@ window.renderAdminAwayFixture = function() {
 
   var currentVal = sel.value;
   sel.innerHTML = "";
-  appState.awayFixtures.forEach(function(f) {
+  var upcomingAway = getUpcomingAwayFixtures();
+  var archivedAway = (appState.awayFixtures || []).filter(function(f) { return !isAwayFixtureUpcoming(f); });
+
+  var appendAwayOpt = function(parentEl, f, isArch) {
     var opt = document.createElement("option");
     opt.value = f.id;
-    var statusTag = (f.status === "Closed") ? "🔒 Closed" : "🟢 Open";
-    opt.textContent = f.opponent + " (A) • " + f.date + " [" + statusTag + "]";
-    if (currentVal && currentVal === f.id) opt.selected = true;
-    sel.appendChild(opt);
-  });
-  if (!sel.value && appState.awayFixtures.length > 0) sel.value = appState.awayFixtures[0].id;
+    var statusTag = isArch ? "📦 Archived" : ((f.status === "Closed") ? "🔒 Closed" : "🟢 Open");
+    var compTag = (f.competition && f.competition !== "Premier League") ? (" • " + f.competition) : "";
+    opt.textContent = f.opponent + " (A)" + compTag + " • " + f.date + " [" + statusTag + "]";
+    if (currentVal && String(currentVal) === String(f.id)) opt.selected = true;
+    parentEl.appendChild(opt);
+  };
 
-  var fixture = appState.awayFixtures.find(function(f) { return f.id === sel.value; }) || appState.awayFixtures[0];
+  if (upcomingAway.length > 0) {
+    var upGroup = document.createElement("optgroup");
+    upGroup.label = "Upcoming Away Fixtures";
+    upcomingAway.forEach(function(f) { appendAwayOpt(upGroup, f, false); });
+    sel.appendChild(upGroup);
+  }
+  if (archivedAway.length > 0) {
+    var archGroup = document.createElement("optgroup");
+    archGroup.label = "Archived Past Away Fixtures (Records)";
+    archivedAway.forEach(function(f) { appendAwayOpt(archGroup, f, true); });
+    sel.appendChild(archGroup);
+  }
+
+  if (!sel.value) {
+    if (upcomingAway.length > 0) sel.value = upcomingAway[0].id;
+    else if (archivedAway.length > 0) sel.value = archivedAway[0].id;
+  }
+
+  var fixture = (appState.awayFixtures || []).find(function(f) { return String(f.id) === String(sel.value); }) || upcomingAway[0] || (appState.awayFixtures || [])[0];
+  if (!fixture) {
+    container.innerHTML = "<div class='admin-card'><p class='text-xs text-muted'>No away fixtures available.</p></div>";
+    return;
+  }
+
   var isClosed = (fixture.status === "Closed");
   var isTba = !!fixture.isTba;
   var pkgPrice = Number(fixture.packagePrice || 45.00);
-  var regs = appState.awayRegistrations.filter(function(r) { return r.fixtureId === fixture.id; });
+  var regs = normalizeAwayRegistrationsForFixture(fixture.id);
   var allocatedCount = 0;
   var unallocatedCount = 0;
   regs.forEach(function(r) {
-    if (r.allocated) allocatedCount += (r.party ? r.party.length : 1);
-    else unallocatedCount++;
+    if (r.allocated || r.outcome === "successful") allocatedCount += 1;
+    else unallocatedCount += 1;
   });
 
   var html = 
@@ -3762,22 +4421,61 @@ window.renderAdminAwayFixture = function() {
     "</div>" +
     "<div class='admin-card'>" +
       "<div class='flex-between' style='margin-bottom:8px;'>" +
-        "<strong style='font-size:11px;'>Member Expressions of Interest:</strong>" +
-        (unallocatedCount > 0 ? "<button class='btn btn-outline btn-sm' style='padding:2px 8px; font-size:9px; color:#f87171; border-color:#ef4444;' onclick='window.notifyAwayUnsuccessful(\"" + fixture.id + "\")'>📢 Notify Unsuccessful (" + unallocatedCount + ")</button>" : "") +
+        "<strong style='font-size:11px;'>Individual Member EOI List (" + regs.length + "):</strong>" +
+        (unallocatedCount > 0 ? "<button class='btn btn-outline btn-sm' style='padding:2px 8px; font-size:9px; color:#f87171; border-color:#ef4444;' onclick='window.notifyAwayUnsuccessful(\"" + fixture.id + "\")'>📢 Notify All Unsuccessful (" + unallocatedCount + ")</button>" : "") +
       "</div>";
+
+  var renderIndividualRow = function(r, insideGroup) {
+    var safeId = String(r.id).replace(/'/g, "\\'").replace(/"/g, "&quot;");
+    var isSucc = !!r.allocated || r.outcome === "successful";
+    var isUnsucc = !isSucc && r.outcome === "unsuccessful";
+    var borderCol = r.paid ? "var(--green)" : (isSucc ? "var(--safc-gold)" : (isUnsucc ? "#ef4444" : "#64748b"));
+    var statusPill = r.paid
+      ? "<span style='color:var(--green); font-weight:800;'>✓ PAID</span>"
+      : (isSucc
+        ? "<span style='color:var(--safc-gold); font-weight:800;'>✓ SUCCESSFUL</span>"
+        : (isUnsucc ? "<span style='color:#f87171; font-weight:800;'>✕ UNSUCCESSFUL</span>" : "<span style='color:#94a3b8;'>⏳ Pending</span>"));
+    var subNote = (r.submittedBy && r.submittedBy !== r.memberName) ? (" • Submitted by " + r.submittedBy) : "";
+    var groupPill = (r.treatAsGroup && r.groupId)
+      ? " <span class='away-group-badge' style='background:#312e81; color:#c7d2fe; font-size:8px; padding:1px 5px; border-radius:4px; font-weight:800;'>Group</span>"
+      : "";
+
+    return "<div class='away-eoi-member-row' data-member='" + String(r.memberName || "").replace(/"/g, "&quot;") + "' data-reg-id='" + safeId + "' style='display:flex; justify-content:space-between; align-items:center; gap:6px; background:" + (insideGroup ? "#0f172a" : "#1e293b") + "; padding:7px 8px; border-radius:6px; margin-bottom:5px; font-size:10px; border-left:3px solid " + borderCol + ";'>" +
+      "<div style='min-width:0;'>" +
+        "<strong>" + r.memberName + "</strong>" + groupPill + " " + statusPill + "<br>" +
+        "<span style='color:#cbd5e1; font-size:9px;'>" + (r.memberType || "Adult") + subNote + "</span>" +
+      "</div>" +
+      "<div style='display:flex; gap:4px; flex-shrink:0;'>" +
+        "<button class='btn btn-sm " + (isSucc ? "btn-gold" : "btn-outline") + "' data-action='notify-successful' style='padding:3px 7px; font-size:9px;" + (isSucc ? "" : " color:var(--green); border-color:var(--green);") + "' onclick='window.adminSetAwayMemberOutcome(\"" + fixture.id + "\", \"" + safeId + "\", \"successful\")'>✓ Notify Successful</button>" +
+        "<button class='btn btn-sm btn-outline' data-action='notify-unsuccessful' style='padding:3px 7px; font-size:9px; color:#f87171; border-color:#ef4444;" + (isUnsucc ? " background:#7f1d1d; color:#fff;" : "") + "' onclick='window.adminSetAwayMemberOutcome(\"" + fixture.id + "\", \"" + safeId + "\", \"unsuccessful\")'>✕ Notify Unsuccessful</button>" +
+      "</div>" +
+    "</div>";
+  };
 
   if (regs.length === 0) {
     html += "<p class='text-xs text-muted'>No expressions of interest registered yet.</p>";
   } else {
+    // Visually group linked "Treat us as a group" requests while keeping every member on their own individual row
+    var renderedIds = {};
     regs.forEach(function(r) {
-      html += 
-        "<div style='display:flex; justify-content:space-between; align-items:center; background:#1e293b; padding:6px 8px; border-radius:6px; margin-bottom:6px; font-size:10px; border-left:3px solid " + (r.paid ? "var(--green)" : (r.allocated ? "var(--safc-gold)" : "#64748b")) + ";'>" +
-          "<div>" +
-            "<strong>" + r.memberName + "</strong> " + (r.paid ? "<span style='color:var(--green); font-weight:800;'>✓ PAID</span>" : "") + "<br>" +
-            "<span style='color:#cbd5e1; font-size:9px;'>Party: " + (r.party ? r.party.join(", ") : "Lead Only") + "</span>" +
-          "</div>" +
-          "<button class='btn btn-sm " + (r.allocated ? "btn-outline" : "btn-gold") + "' style='padding:2px 8px; font-size:9px;' onclick='window.toggleAwayAllocation(\"" + r.fixtureId + "\", \"" + r.memberName + "\")'>" + (r.allocated ? "✓ Allocated" : "Allocate ➔") + "</button>" +
-        "</div>";
+      if (renderedIds[r.id]) return;
+      if (r.treatAsGroup && r.groupId) {
+        var groupMembers = regs.filter(function(item) { return item.treatAsGroup && item.groupId === r.groupId; });
+        groupMembers.forEach(function(gm) { renderedIds[gm.id] = true; });
+        html +=
+          "<div class='away-eoi-group-box' data-group-id='" + String(r.groupId).replace(/"/g, "&quot;") + "' style='border:2px solid #818cf8; background:#1e1b4b; border-radius:8px; padding:7px; margin-bottom:8px;'>" +
+            "<div style='display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; font-size:9px; color:#c7d2fe;'>" +
+              "<span><strong class='away-group-badge' style='background:#4f46e5; color:#fff; padding:2px 6px; border-radius:4px;'>👥 Group Request</strong> (" + groupMembers.length + " members • Lead: " + (r.submittedBy || r.memberName) + ")</span>" +
+              "<span style='color:#a5b4fc;'>Individual loyalty controls</span>" +
+            "</div>";
+        groupMembers.forEach(function(gm) {
+          html += renderIndividualRow(gm, true);
+        });
+        html += "</div>";
+      } else {
+        renderedIds[r.id] = true;
+        html += renderIndividualRow(r, false);
+      }
     });
   }
 
@@ -3790,6 +4488,7 @@ window.toggleAwayFixtureStatus = function(fixtureId) {
   if (!fix) return;
   fix.status = (fix.status === "Closed") ? "Open" : "Closed";
   saveState();
+  window.pushMasterStateToCloud();
   var isNowClosed = (fix.status === "Closed");
   window.sendBackgroundPushNotification({
     channel: "awayOpenClose",
@@ -3814,6 +4513,7 @@ window.confirmAwayQuota = function(fixtureId) {
     fix.packagePrice = pInput ? (parseFloat(pInput.value) || 45.00) : 45.00;
     fix.isTba = tbaCb ? !!tbaCb.checked : false;
     saveState();
+    window.pushMasterStateToCloud();
     window.renderAdminAwayFixture();
     renderMemberAwayView();
     renderHUDView();
@@ -3821,35 +4521,81 @@ window.confirmAwayQuota = function(fixtureId) {
   }
 };
 
-window.toggleAwayAllocation = function(fixtureId, memberName) {
-  var reg = appState.awayRegistrations.find(function(r) { return r.fixtureId === fixtureId && r.memberName === memberName; });
-  if (reg) {
-    reg.allocated = !reg.allocated;
-    saveState();
-    if (reg.allocated) {
-      var fixObj = (appState.awayFixtures || []).find(function(f) { return f.id === fixtureId; });
-      var pCount = (reg.party && reg.party.length) ? reg.party.length : 1;
-      var totalDue = Number(fixObj && fixObj.packagePrice ? fixObj.packagePrice : 45.00) * pCount;
-      var priceText = (fixObj && fixObj.isTba) ? "Price TBA — open the app for details." : "Total due: £" + totalDue.toFixed(2) + ". Open the app to pay.";
+window.adminSetAwayMemberOutcome = function(fixtureId, regIdOrMemberName, outcome) {
+  var fixObj = (appState.awayFixtures || []).find(function(f) { return String(f.id) === String(fixtureId); });
+  var reg = (appState.awayRegistrations || []).find(function(r) {
+    return r && String(r.fixtureId) === String(fixtureId) && (String(r.id) === String(regIdOrMemberName) || r.memberName === regIdOrMemberName);
+  });
+  if (!reg) return;
+
+  var isSuccess = (outcome === "successful");
+  reg.allocated = isSuccess;
+  reg.outcome = isSuccess ? "successful" : "unsuccessful";
+  reg.notifiedAt = new Date().toISOString();
+  saveState();
+  window.pushMasterStateToCloud();
+
+  var opp = fixObj ? fixObj.opponent : "Away Match";
+  var matchDate = fixObj ? fixObj.date : "";
+  var unitPrice = Number(fixObj && fixObj.packagePrice ? fixObj.packagePrice : 45.00);
+  var priceText = (fixObj && fixObj.isTba)
+    ? "Price TBA — open the app for details."
+    : ("Total due: £" + unitPrice.toFixed(2) + ". Open the app to pay.");
+
+  if (isSuccess) {
+    window.sendBackgroundPushNotification({
+      channel: "awayAllocated",
+      title: "🎉 Away Ticket Successful: " + opp + " (A)",
+      body: reg.memberName + " has been allocated an away ticket for " + opp + " (A). " + priceText,
+      targetTab: "view-travel",
+      targetMemberName: reg.memberName
+    });
+    if (reg.submittedBy && reg.submittedBy !== reg.memberName) {
       window.sendBackgroundPushNotification({
         channel: "awayAllocated",
-        title: "🎉 Away Ticket Allocated: " + (fixObj ? fixObj.opponent : "Away Match"),
-        body: "You have been allocated " + pCount + " ticket(s) for " + (fixObj ? fixObj.opponent : "Away Match") + " (A). " + priceText,
-        targetTab: "view-hud",
-        targetMemberName: memberName
+        title: "🎉 Away Ticket Successful: " + opp + " (A)",
+        body: reg.memberName + " (from your submission) has been allocated an away ticket for " + opp + " (A). " + priceText,
+        targetTab: "view-travel",
+        targetMemberName: reg.submittedBy
       });
     }
-    window.renderAdminAwayFixture();
-    renderMemberAwayView();
-    renderHUDView();
+  } else {
+    window.sendBackgroundPushNotification({
+      channel: "awayUnsuccessful",
+      title: "ℹ️ Away Ticket Unsuccessful: " + opp + " (A)",
+      body: "Unfortunately " + reg.memberName + "'s ticket application for " + opp + " (A)" + (matchDate ? (" on " + matchDate) : "") + " was unsuccessful this time.",
+      targetTab: "view-travel",
+      targetMemberName: reg.memberName
+    });
+    if (reg.submittedBy && reg.submittedBy !== reg.memberName) {
+      window.sendBackgroundPushNotification({
+        channel: "awayUnsuccessful",
+        title: "ℹ️ Away Ticket Unsuccessful: " + opp + " (A)",
+        body: "Unfortunately " + reg.memberName + "'s ticket application for " + opp + " (A) was unsuccessful this time.",
+        targetTab: "view-travel",
+        targetMemberName: reg.submittedBy
+      });
+    }
   }
+
+  window.renderAdminAwayFixture();
+  renderMemberAwayView();
+  renderHUDView();
+};
+
+window.toggleAwayAllocation = function(fixtureId, memberName) {
+  var reg = (appState.awayRegistrations || []).find(function(r) {
+    return r && String(r.fixtureId) === String(fixtureId) && (r.memberName === memberName || String(r.id) === String(memberName));
+  });
+  if (!reg) return;
+  window.adminSetAwayMemberOutcome(fixtureId, reg.id || reg.memberName, reg.allocated ? "unsuccessful" : "successful");
 };
 
 window.notifyAwayUnsuccessful = function(fixtureId) {
-  var fix = (appState.awayFixtures || []).find(function(f) { return f.id === fixtureId; });
+  var fix = (appState.awayFixtures || []).find(function(f) { return String(f.id) === String(fixtureId); });
   if (!fix) return;
   var unsuccessful = (appState.awayRegistrations || []).filter(function(r) {
-    return r.fixtureId === fixtureId && !r.allocated;
+    return r && String(r.fixtureId) === String(fixtureId) && !r.allocated;
   });
   if (unsuccessful.length === 0) {
     alert("There are no unallocated applicants to notify.");
@@ -3859,14 +4605,20 @@ window.notifyAwayUnsuccessful = function(fixtureId) {
     return;
   }
   unsuccessful.forEach(function(r) {
+    r.outcome = "unsuccessful";
+    r.notifiedAt = new Date().toISOString();
     window.sendBackgroundPushNotification({
       channel: "awayUnsuccessful",
-      title: "ℹ️ Away Ticket Update: " + fix.opponent + " (A)",
-      body: "Unfortunately your ticket application for " + fix.opponent + " (A) on " + fix.date + " was unsuccessful this time.",
+      title: "ℹ️ Away Ticket Unsuccessful: " + fix.opponent + " (A)",
+      body: "Unfortunately " + r.memberName + "'s ticket application for " + fix.opponent + " (A) on " + fix.date + " was unsuccessful this time.",
       targetTab: "view-travel",
       targetMemberName: r.memberName
     });
   });
+  saveState();
+  window.pushMasterStateToCloud();
+  window.renderAdminAwayFixture();
+  renderMemberAwayView();
   alert("✓ Unsuccessful update sent to " + unsuccessful.length + " member(s).");
 };
 
@@ -3877,37 +4629,46 @@ window.payForAwayTicketAndBus = async function(fixtureId) {
     return;
   }
 
-  var fix = (appState.awayFixtures || []).find(function(f) { return f.id === fixtureId; });
-  var reg = (appState.awayRegistrations || []).find(function(r) {
-    return r.fixtureId === fixtureId && (r.memberName === user.name || (r.party && r.party.some(function(p) { return p.indexOf(user.name) !== -1; })));
+  var fix = (appState.awayFixtures || []).find(function(f) { return String(f.id) === String(fixtureId); });
+  var myUnpaidAllocated = (appState.awayRegistrations || []).filter(function(r) {
+    if (!r || String(r.fixtureId) !== String(fixtureId) || !r.allocated || r.paid) return false;
+    return r.memberName === user.name || r.submittedBy === user.name || (r.party && r.party.some(function(p) { return p.indexOf(user.name) !== -1; }));
   });
-  if (!fix || !reg || !reg.allocated) return;
-  if (reg.paid) {
-    alert("✓ Your away ticket & travel for " + fix.opponent + " is already confirmed and paid!");
+  if (!fix) return;
+  if (myUnpaidAllocated.length === 0) {
+    var alreadyPaid = (appState.awayRegistrations || []).some(function(r) {
+      return r && String(r.fixtureId) === String(fixtureId) && r.paid && (r.memberName === user.name || r.submittedBy === user.name);
+    });
+    if (alreadyPaid) alert("✓ Your away ticket & travel for " + fix.opponent + " is already confirmed and paid!");
     return;
   }
 
-  var partyCount = (reg.party && reg.party.length) ? reg.party.length : 1;
+  var ticketCount = 0;
+  myUnpaidAllocated.forEach(function(r) {
+    ticketCount += (r.individualized ? 1 : ((r.party && r.party.length) ? r.party.length : 1));
+  });
   var unitPrice = Number(fix.packagePrice || 45.00);
-  var totalCost = unitPrice * partyCount;
+  var totalCost = unitPrice * ticketCount;
 
   if ((user.balance || 0) < totalCost) {
-    alert("Insufficient funds! You have £" + Number(user.balance || 0).toFixed(2) + " but need £" + totalCost.toFixed(2) + " (" + partyCount + " × £" + unitPrice.toFixed(2) + ").");
+    alert("Insufficient funds! You have £" + Number(user.balance || 0).toFixed(2) + " but need £" + totalCost.toFixed(2) + " (" + ticketCount + " × £" + unitPrice.toFixed(2) + ").");
     return;
   }
 
   if (typeof window.verifyWalletSpendAuthorization === "function") {
-    if (!window.verifyWalletSpendAuthorization(totalCost, fix.opponent + " (A) Ticket & Bus (" + partyCount + " person(s))")) {
+    if (!window.verifyWalletSpendAuthorization(totalCost, fix.opponent + " (A) Ticket & Bus (" + ticketCount + " person(s))")) {
       return;
     }
   }
 
   user.balance -= totalCost;
-  reg.paid = true;
-  reg.paidBy = user.name;
-  reg.paidAmount = totalCost;
+  myUnpaidAllocated.forEach(function(r) {
+    r.paid = true;
+    r.paidBy = user.name;
+    r.paidAmount = unitPrice;
+  });
 
-  logForensicTransaction(user.name, "Member", "Branch", "AWAY_TICKET", "Away Ticket & Bus: " + fix.opponent + " (A) ×" + partyCount, totalCost, 0, totalCost);
+  logForensicTransaction(user.name, "Member", "Branch", "AWAY_TICKET", "Away Ticket & Bus: " + fix.opponent + " (A) ×" + ticketCount, totalCost, 0, totalCost);
   await window.pushMasterStateToCloud();
   window.refreshAllViews();
   alert("🎉 Confirmed & Paid! Your away ticket and coach travel for " + fix.opponent + " is locked in.");
@@ -5355,8 +6116,9 @@ function renderBusBookingView() {
         var opt = document.createElement("option");
         opt.value = m.id;
         var tag = (m.bookingStatus === "open") ? "🟢 Open" : "⚪ Draft";
+        var freeTag = isMatchFreeBus(m) ? " • FREE" : "";
         var compLabel = (m.competition && m.competition !== "Premier League") ? (" • " + m.competition) : "";
-        opt.textContent = m.opponent + " (H)" + compLabel + " • " + m.date + " [" + tag + "]";
+        opt.textContent = m.opponent + " (H)" + compLabel + " • " + m.date + " [" + tag + freeTag + "]";
         if (String(m.id) === String(curVal)) opt.selected = true;
         fixSelect.appendChild(opt);
       });
@@ -5388,33 +6150,10 @@ function renderBusBookingView() {
   }
 
   var buses = (activeMatch && activeMatch.buses) ? activeMatch.buses : [];
-  var busSelectorGroup = document.getElementById("booking-bus-selector-group");
-  var busSelectElem = document.getElementById("booking-bus-select");
-
-  // Ensure each bus has a valid unique busId
   buses.forEach(function(b, idx) {
     if (!b.busId) b.busId = idx + 1;
   });
-
-  if (busSelectorGroup && busSelectElem) {
-    if (buses.length > 1) {
-      busSelectorGroup.style.display = "block";
-      var validBus = buses.some(function(b) { return String(b.busId) === String(appState.selectedBookingBusId); });
-      if (!validBus) appState.selectedBookingBusId = buses[0].busId;
-
-      busSelectElem.innerHTML = "";
-      buses.forEach(function(b) {
-        var opt = document.createElement("option");
-        opt.value = b.busId;
-        opt.textContent = b.title + " (" + (b.capacity || 53) + " Seats)";
-        if (String(b.busId) === String(appState.selectedBookingBusId)) opt.selected = true;
-        busSelectElem.appendChild(opt);
-      });
-    } else {
-      busSelectorGroup.style.display = "none";
-      appState.selectedBookingBusId = buses[0] ? buses[0].busId : 1;
-    }
-  }
+  appState.selectedBookingBusId = buses[0] ? buses[0].busId : 1;
 
   initBookingParty();
   window.updateBookingCoachUI();
@@ -5426,56 +6165,143 @@ window.handleMemberFixtureSelect = function(matchId) {
   renderBusBookingView();
 };
 
+function getBusPublicBookedCount(matchId, busId) {
+  var total = 0;
+  (appState.bookings || []).forEach(function(b) {
+    if (b && String(b.matchId) === String(matchId) && String(b.busId || 1) === String(busId) && !b.isAdminReserved) {
+      var seats = (b.adults || 0) + (b.juniors || 0);
+      total += (seats > 0 ? seats : 1);
+    }
+  });
+  return total;
+}
+
+function getBusReservedBookedCount(matchId, busId) {
+  var total = 0;
+  (appState.bookings || []).forEach(function(b) {
+    if (b && String(b.matchId) === String(matchId) && String(b.busId || 1) === String(busId) && b.isAdminReserved) {
+      var seats = (b.adults || 0) + (b.juniors || 0);
+      total += (seats > 0 ? seats : 1);
+    }
+  });
+  return total;
+}
+
+function resolveTargetBusAndPricing(activeMatch, chosenStop, busPref, useAdminReserved) {
+  var buses = (activeMatch && Array.isArray(activeMatch.buses) && activeMatch.buses.length > 0)
+    ? activeMatch.buses
+    : createDefaultHomeMatchBuses(activeMatch ? activeMatch.competition : "Premier League");
+  var bus1 = buses[0];
+  var isVillage = !isCoxhoePickup(chosenStop);
+  var targetBus = bus1;
+
+  if (useAdminReserved) {
+    var prefBusRes = (busPref && busPref !== "none") ? buses.find(function(b, idx) {
+      return String(b.busId || (idx + 1)) === String(busPref) && (getBusReservedCapacity(b) - getBusReservedBookedCount(activeMatch.id, b.busId || (idx + 1))) > 0;
+    }) : null;
+    if (prefBusRes && (!isVillage || String(prefBusRes.busId || 1) === String(bus1.busId || 1))) {
+      targetBus = prefBusRes;
+    } else {
+      var anyResBus = buses.find(function(b, idx) {
+        if (isVillage && idx > 0) return false;
+        return (getBusReservedCapacity(b) - getBusReservedBookedCount(activeMatch.id, b.busId || (idx + 1))) > 0;
+      });
+      if (anyResBus) targetBus = anyResBus;
+    }
+    var resIsFree = !!(targetBus && (targetBus.reservedSeatsFree || targetBus.isFreeBus));
+    return {
+      targetBus: targetBus,
+      isFree: resIsFree,
+      adultFare: resIsFree ? 0.00 : Number(targetBus.adultFare != null ? targetBus.adultFare : 12.00),
+      juniorFare: resIsFree ? 0.00 : Number(targetBus.juniorFare != null ? targetBus.juniorFare : 8.00)
+    };
+  }
+
+  if (isVillage) {
+    targetBus = bus1;
+  } else {
+    var prefBus = (busPref && busPref !== "none") ? buses.find(function(b, idx) {
+      return String(b.busId || (idx + 1)) === String(busPref);
+    }) : null;
+    if (prefBus && (getBusPublicCapacity(prefBus) - getBusPublicBookedCount(activeMatch.id, prefBus.busId || 1)) > 0) {
+      targetBus = prefBus;
+    } else {
+      var availableBus = buses.find(function(b, idx) {
+        return (getBusPublicCapacity(b) - getBusPublicBookedCount(activeMatch.id, b.busId || (idx + 1))) > 0;
+      });
+      if (availableBus) targetBus = availableBus;
+    }
+  }
+
+  var isFree = isMatchFreeBus(activeMatch, isVillage ? String(bus1.busId || 1) : busPref) || !!(targetBus && targetBus.isFreeBus);
+  return {
+    targetBus: targetBus,
+    isFree: isFree,
+    adultFare: isFree ? 0.00 : Number(targetBus.adultFare != null ? targetBus.adultFare : 12.00),
+    juniorFare: isFree ? 0.00 : Number(targetBus.juniorFare != null ? targetBus.juniorFare : 8.00)
+  };
+}
+
+function syncBusPreferenceOptions(activeMatch) {
+  var prefSelect = document.getElementById("booking-bus-preference");
+  var prefNote = document.getElementById("booking-bus-preference-note");
+  var stopSelect = document.getElementById("booking-stop");
+  if (!prefSelect || !activeMatch) return;
+
+  var buses = (activeMatch.buses && activeMatch.buses.length > 0) ? activeMatch.buses : createDefaultHomeMatchBuses(activeMatch.competition);
+  var chosenStop = stopSelect ? stopSelect.value : "Coxhoe Londis Shop";
+  var isVillage = !isCoxhoePickup(chosenStop);
+  var prevPref = prefSelect.value || "none";
+
+  prefSelect.innerHTML = "";
+  var optNone = document.createElement("option");
+  optNone.value = "none";
+  optNone.textContent = "No Preference";
+  prefSelect.appendChild(optNone);
+
+  buses.forEach(function(b, idx) {
+    var bId = String(b.busId || (idx + 1));
+    var opt = document.createElement("option");
+    opt.value = bId;
+    var routeTag = idx === 0 ? "All Villages & Coxhoe" : "Coxhoe Only";
+    opt.textContent = (b.title || ("Bus " + (idx + 1))) + " (" + routeTag + ")" + (b.isFreeBus ? " • FREE" : "");
+    if (isVillage && idx > 0) {
+      opt.disabled = true;
+      opt.textContent += " — Unavailable for village pick-up";
+    }
+    prefSelect.appendChild(opt);
+  });
+
+  if (isVillage && prevPref !== "none" && prevPref !== String(buses[0].busId || 1)) {
+    prefSelect.value = String(buses[0].busId || 1);
+  } else {
+    var exists = Array.prototype.some.call(prefSelect.options || [], function(o) { return o.value === prevPref && !o.disabled; });
+    prefSelect.value = exists ? prevPref : "none";
+  }
+
+  if (prefNote) {
+    var baseDisclaimer = "Bus preference is not guaranteed if another bus also serves your pick-up point.";
+    prefNote.textContent = isVillage && buses.length > 1
+      ? baseDisclaimer + " Village pick-ups outside Coxhoe are automatically guaranteed on Bus 1."
+      : baseDisclaimer;
+  }
+}
+
 window.updateBookingCoachUI = function() {
   var upcomingMatches = getUpcomingHomeMatches();
   var activeMatch = upcomingMatches.find(function(m) { return String(m.id) === String(appState.selectedHomeMatchId); }) || upcomingMatches[0];
   if (!activeMatch) return;
-  var buses = activeMatch.buses || [];
 
-  // Read currently selected bus from dropdown when multiple coaches exist
-  var busSelectElem = document.getElementById("booking-bus-select");
-  if (busSelectElem && buses.length > 1 && busSelectElem.value) {
-    appState.selectedBookingBusId = parseInt(busSelectElem.value) || busSelectElem.value;
-  }
+  var stats = getMatchPoolCapacityStats(activeMatch);
+  var buses = stats.buses;
+  var bus1 = stats.bus1;
 
-  var selectedBus = buses.find(function(b, idx) {
-    return String(b.busId || (idx + 1)) === String(appState.selectedBookingBusId);
-  }) || buses[0] || {
-    busId: 1, title: "Bus 1", subtitle: "Official Branch Travel", adultFare: 12.00, juniorFare: 8.00, capacity: 53, stops: DEFAULT_STOPS
-  };
-
-  // Update Subtitle, Price Pill & Fleet Capacity Bar for Selected Coach
-  var subElem = document.getElementById("travel-coach-subtitle");
-  var pricePill = document.getElementById("travel-coach-price-pill");
-  var busCountLabel = document.getElementById("travel-bus-count-label");
-
-  if (subElem) subElem.textContent = selectedBus.subtitle || (selectedBus.title + " • Official Branch Travel");
-  if (busCountLabel) busCountLabel.textContent = "Fleet: " + buses.length + " Coach" + (buses.length > 1 ? "es" : "");
-  if (pricePill) {
-    pricePill.textContent = selectedBus.isFreeBus
-      ? "FREE BUS (Branch Sponsored)"
-      : "£" + Number(selectedBus.adultFare || 12).toFixed(2) + " Adult • £" + Number(selectedBus.juniorFare || 8).toFixed(2) + " Junior";
-  }
-
-  var busBookings = (appState.bookings || []).filter(function(b) {
-    return String(b.matchId) === String(activeMatch.id) && String(b.busId || 1) === String(selectedBus.busId || 1);
-  });
-  var totalBooked = 0;
-  busBookings.forEach(function(b) { totalBooked += ((b.adults || 0) + (b.juniors || 0)); });
-  var cap = selectedBus.capacity || 53;
-  var rem = Math.max(0, cap - totalBooked);
-
-  var statusElem = document.getElementById("seats-status");
-  var barElem = document.getElementById("seats-bar");
-  if (statusElem) statusElem.textContent = rem > 0 ? (totalBooked + " / " + cap + " Booked on " + selectedBus.title) : (selectedBus.title + " FULL");
-  if (barElem) barElem.style.width = Math.min(100, Math.round((totalBooked / cap) * 100)) + "%";
-
-  // Populate Pickup Stops for the Selected Bus
+  // Populate Pickup Stops across all active coaches (Single Pool)
   var stopSelect = document.getElementById("booking-stop");
   if (stopSelect) {
     var prevVal = stopSelect.value;
     stopSelect.innerHTML = "";
-    var activeStops = (selectedBus.stops && selectedBus.stops.length > 0) ? selectedBus.stops : DEFAULT_STOPS;
+    var activeStops = getAllStopsForMatch(activeMatch);
     activeStops.forEach(function(s) {
       var opt = document.createElement("option");
       opt.value = s.name;
@@ -5483,6 +6309,73 @@ window.updateBookingCoachUI = function() {
       if (prevVal === s.name) opt.selected = true;
       stopSelect.appendChild(opt);
     });
+  }
+
+  syncBusPreferenceOptions(activeMatch);
+
+  // Admin Reserved Seats toggle visibility
+  var adminReservedGroup = document.getElementById("booking-admin-reserved-group");
+  var adminReservedCb = document.getElementById("booking-use-admin-reserved");
+  var adminReservedLabel = document.getElementById("booking-admin-reserved-label");
+  var isAdmin = !!(appState.currentUser && appState.currentUser.role === "admin");
+
+  if (adminReservedGroup) {
+    if (isAdmin && stats.remainingReservedSeats > 0) {
+      adminReservedGroup.style.display = "block";
+      var anyResFree = buses.some(function(b) { return getBusReservedCapacity(b) > 0 && (b.reservedSeatsFree || b.isFreeBus); });
+      if (adminReservedLabel) {
+        adminReservedLabel.textContent = "🛡️ Book into Admin Reserved Seat(s) (" + stats.remainingReservedSeats + " left • " + (anyResFree ? "Free" : "Paid") + ")";
+      }
+    } else {
+      adminReservedGroup.style.display = "none";
+      if (adminReservedCb) adminReservedCb.checked = false;
+    }
+  }
+
+  // Update Subtitle, Price Pill & Combined Pool Capacity Bar
+  var subElem = document.getElementById("travel-coach-subtitle");
+  var pricePill = document.getElementById("travel-coach-price-pill");
+  var busCountLabel = document.getElementById("travel-bus-count-label");
+  var prefSelect = document.getElementById("booking-bus-preference");
+  var prefVal = prefSelect ? prefSelect.value : "none";
+  var isFree = isMatchFreeBus(activeMatch, prefVal);
+
+  if (subElem) {
+    subElem.textContent = (bus1 && bus1.subtitle) ? bus1.subtitle : "Official Branch Travel • Stadium of Light";
+  }
+  if (busCountLabel) {
+    var fleetLabel = "Fleet: " + buses.length + " Coach" + (buses.length > 1 ? "es" : "");
+    if (buses.length > 1) fleetLabel += " (Bus 1: All Villages • Bus 2: Coxhoe Only)";
+    busCountLabel.textContent = fleetLabel;
+  }
+  if (pricePill) {
+    if (isFree) {
+      pricePill.textContent = "🎉 FREE BUS (Member Reward)";
+      pricePill.style.background = "#065f46";
+      pricePill.style.color = "#a7f3d0";
+    } else {
+      pricePill.textContent = "£" + Number(bus1.adultFare || 12).toFixed(2) + " Adult • £" + Number(bus1.juniorFare || 8).toFixed(2) + " Junior";
+      pricePill.style.background = "";
+      pricePill.style.color = "";
+    }
+  }
+
+  var statusElem = document.getElementById("seats-status");
+  var barElem = document.getElementById("seats-bar");
+  var pubCap = stats.totalPublicCap;
+  var pubBooked = stats.totalPublicBooked;
+  if (statusElem) {
+    if (stats.remainingCoxhoeSeats <= 0) {
+      statusElem.textContent = "COACH POOL FULL (" + pubBooked + " / " + pubCap + ")";
+      statusElem.style.color = "#f87171";
+    } else {
+      var villageSuffix = buses.length > 1 ? (" • Village Seats Left: " + stats.remainingVillageSeats) : "";
+      statusElem.textContent = pubBooked + " / " + pubCap + " Public Seats" + villageSuffix;
+      statusElem.style.color = "var(--green)";
+    }
+  }
+  if (barElem) {
+    barElem.style.width = (pubCap > 0 ? Math.min(100, Math.round((pubBooked / pubCap) * 100)) : 100) + "%";
   }
 
   renderActiveBookingsSummary(activeMatch);
@@ -5521,17 +6414,25 @@ function renderActiveBookingsSummary(activeMatch) {
     var resolvedStop = getDynamicStopDisplay(activeMatch.id, b.busId, b.stop);
     var payer = resolveBookingPayer(b);
     var payerNote = (payer && payer.name !== b.name) ? " • Paid by " + payer.name : "";
+    var isFreeSeat = Number(b.total || 0) === 0 || !!b.isFreeBusBooking;
+    var badges = "";
+    if (isFreeSeat) badges += " <span style='background:#065f46; color:#a7f3d0; font-size:8px; padding:1px 4px; border-radius:3px; font-weight:800;'>FREE</span>";
+    if (b.isAdminReserved) badges += " <span style='background:#78350f; color:#fde68a; font-size:8px; padding:1px 4px; border-radius:3px; font-weight:800;'>🛡️ RESERVED</span>";
+    if (b.manualBusOverride) badges += " <span style='background:#312e81; color:#c7d2fe; font-size:8px; padding:1px 4px; border-radius:3px; font-weight:800;'>🔒 ASSIGNED</span>";
+    var prefLabel = (b.busPreference && b.busPreference !== "none") ? (" • Pref: Bus #" + b.busPreference) : "";
 
     html += 
       "<div style='background:#064e3b; border:1px solid #10b981; padding:8px 10px; border-radius:6px; margin-bottom:6px; font-size:11px; color:#fff;'>" +
         "<div style='display:flex; justify-content:space-between; align-items:center;'>" +
-          "<strong>" + b.name + " (" + seats + " Seat" + (seats > 1 ? "s" : "") + ")</strong>" +
+          "<strong>" + b.name + " (" + seats + " Seat" + (seats > 1 ? "s" : "") + ")" + badges + "</strong>" +
           "<span style='color:var(--safc-gold); font-weight:700;'>Bus #" + (b.busId || 1) + "</span>" +
         "</div>" +
-        "<div style='margin-top:2px; font-size:10px;'>🚏 Pickup: <strong>" + resolvedStop + "</strong>" + payerNote + "</div>" +
+        "<div style='margin-top:2px; font-size:10px;'>🚏 Pickup: <strong>" + resolvedStop + "</strong>" + prefLabel + payerNote + "</div>" +
         "<div style='display:flex; justify-content:space-between; align-items:center; margin-top:6px;'>" +
           "<span style='font-size:10px; color:#a7f3d0;'>Status: " + (b.boarded ? "Boarded ✓" : "Seat Reserved") + "</span>" +
-          "<button class='btn btn-outline btn-sm' style='padding:2px 8px; font-size:9px; color:#f87171; border-color:#f87171;' onclick='window.cancelMyBooking(" + b.id + ")'>Cancel & Refund (£" + Number(b.total || 0).toFixed(2) + ")</button>" +
+          "<button class='btn btn-outline btn-sm' style='padding:2px 8px; font-size:9px; color:#f87171; border-color:#f87171;' onclick='window.cancelMyBooking(" + b.id + ")'>" +
+            (isFreeSeat ? "Cancel Free Seat" : ("Cancel & Refund (£" + Number(b.total || 0).toFixed(2) + ")")) +
+          "</button>" +
         "</div>" +
       "</div>";
   });
@@ -5665,15 +6566,23 @@ window.addPartyGuestPassenger = function() {
 };
 
 window.updatePartyStopSelection = function() {
+  var activeMatch = (appState.homeMatches || []).find(function(m) { return String(m.id) === String(appState.selectedHomeMatchId); }) || appState.homeMatches[0];
+  if (activeMatch) syncBusPreferenceOptions(activeMatch);
   window.updatePartyFareCalculation();
 };
 
 window.updatePartyFareCalculation = function() {
   var activeMatch = (appState.homeMatches || []).find(function(m) { return String(m.id) === String(appState.selectedHomeMatchId); }) || appState.homeMatches[0];
-  var buses = (activeMatch && activeMatch.buses) ? activeMatch.buses : [];
-  var selectedBus = buses.find(function(b, idx) {
-    return String(b.busId || (idx + 1)) === String(appState.selectedBookingBusId);
-  }) || buses[0] || { adultFare: 12.00, juniorFare: 8.00, isFreeBus: false };
+  var stopEl = document.getElementById("booking-stop");
+  var prefEl = document.getElementById("booking-bus-preference");
+  var reservedCb = document.getElementById("booking-use-admin-reserved");
+
+  var chosenStop = stopEl ? stopEl.value : "Coxhoe Londis Shop";
+  var busPref = prefEl ? (prefEl.value || "none") : "none";
+  var isAdmin = !!(appState.currentUser && appState.currentUser.role === "admin");
+  var useAdminReserved = !!(isAdmin && reservedCb && reservedCb.checked);
+
+  var pricing = resolveTargetBusAndPricing(activeMatch, chosenStop, busPref, useAdminReserved);
 
   var adultCount = 0;
   var juniorCount = 0;
@@ -5685,20 +6594,33 @@ window.updatePartyFareCalculation = function() {
     }
   });
 
-  var totalFare = selectedBus.isFreeBus ? 0.00 : ((adultCount * selectedBus.adultFare) + (juniorCount * selectedBus.juniorFare));
+  var totalFare = pricing.isFree ? 0.00 : ((adultCount * pricing.adultFare) + (juniorCount * pricing.juniorFare));
   var fareText = document.getElementById("party-total-fare-text");
   var bookBtn = document.getElementById("btn-book-seat");
+  var pricePill = document.getElementById("travel-coach-price-pill");
+
+  if (pricePill && activeMatch) {
+    if (pricing.isFree) {
+      pricePill.textContent = useAdminReserved ? "🛡️ FREE (Admin Reserved)" : "🎉 FREE BUS (Member Reward)";
+      pricePill.style.background = "#065f46";
+      pricePill.style.color = "#a7f3d0";
+    } else if (pricing.targetBus) {
+      pricePill.textContent = "£" + Number(pricing.adultFare || 12).toFixed(2) + " Adult • £" + Number(pricing.juniorFare || 8).toFixed(2) + " Junior";
+      pricePill.style.background = "";
+      pricePill.style.color = "";
+    }
+  }
 
   if (fareText) {
-    fareText.innerHTML = selectedBus.isFreeBus
-      ? "<span style='color:var(--green);'>FREE (Branch Sponsored)</span>"
+    fareText.innerHTML = pricing.isFree
+      ? "<span style='color:var(--green); font-weight:800;'>FREE (£0.00" + (useAdminReserved ? " • Admin Reserved" : " • Member Reward Bus") + ")</span>"
       : "£" + totalFare.toFixed(2) + " <span style='font-size:10px; color:#94a3b8;'>(" + adultCount + " Adult" + (adultCount !== 1 ? "s" : "") + ", " + juniorCount + " Junior" + (juniorCount !== 1 ? "s" : "") + ")</span>";
   }
   if (bookBtn) {
     var totalSelected = adultCount + juniorCount;
     bookBtn.disabled = (totalSelected === 0);
     bookBtn.textContent = totalSelected > 0
-      ? "Book " + totalSelected + " Seat" + (totalSelected > 1 ? "s" : "") + " (" + (selectedBus.isFreeBus ? "FREE" : "£" + totalFare.toFixed(2)) + ")"
+      ? "Book " + totalSelected + " Seat" + (totalSelected > 1 ? "s" : "") + " (" + (pricing.isFree ? "FREE" : "£" + totalFare.toFixed(2)) + ")"
       : "Select At Least 1 Passenger";
   }
 };
@@ -5717,6 +6639,10 @@ window.openBookingModal = async function() {
 
   var stopEl = document.getElementById("booking-stop");
   var chosenStop = stopEl ? stopEl.value : "Coxhoe Londis Shop";
+  var prefEl = document.getElementById("booking-bus-preference");
+  var busPref = prefEl ? (prefEl.value || "none") : "none";
+  var reservedCb = document.getElementById("booking-use-admin-reserved");
+  var useAdminReserved = !!(reservedCb && reservedCb.checked && user && user.role === "admin");
 
   var bookBtn = document.getElementById("btn-book-seat");
   if (bookBtn) {
@@ -5727,6 +6653,7 @@ window.openBookingModal = async function() {
   // 1. Pull latest live bookings & bus capacities from Supabase
   await window.pullLatestCloudStateNow();
   user = getCurrentUserRecord();
+  useAdminReserved = !!(reservedCb && reservedCb.checked && user && user.role === "admin");
 
   var activeMatch = (appState.homeMatches || []).find(function(m) { return String(m.id) === String(appState.selectedHomeMatchId); }) || appState.homeMatches[0];
   if (!activeMatch || activeMatch.bookingStatus !== "open") {
@@ -5735,24 +6662,31 @@ window.openBookingModal = async function() {
     return;
   }
 
-  var buses = activeMatch.buses || [];
-  var selectedBus = buses.find(function(b, idx) {
-    return String(b.busId || (idx + 1)) === String(appState.selectedBookingBusId);
-  }) || buses[0];
+  var stats = getMatchPoolCapacityStats(activeMatch);
+  var isVillage = !isCoxhoePickup(chosenStop);
+  if (isVillage && busPref !== "none" && String(busPref) !== String(stats.bus1.busId || 1)) {
+    busPref = String(stats.bus1.busId || 1);
+  }
 
-  // 2. Check live remaining seats on this coach
-  var busBookings = (appState.bookings || []).filter(function(b) {
-    return String(b.matchId) === String(activeMatch.id) && String(b.busId || 1) === String(selectedBus.busId || 1);
-  });
-  var totalBooked = 0;
-  busBookings.forEach(function(b) { totalBooked += ((b.adults || 0) + (b.juniors || 0)); });
-  var cap = selectedBus.capacity || 53;
-  var remainingSeats = Math.max(0, cap - totalBooked);
-
-  if (selectedPassengers.length > remainingSeats) {
-    renderBusBookingView();
-    alert("⚠️ Not enough seats remaining on " + selectedBus.title + "!\n\nRequested: " + selectedPassengers.length + " seat(s)\nAvailable: " + remainingSeats + " seat(s) left.");
-    return;
+  // 2. Enforce Smart Village-Locked & Admin Reserved Seat Capacity Rules
+  if (useAdminReserved) {
+    if (selectedPassengers.length > stats.remainingReservedSeats) {
+      renderBusBookingView();
+      alert("⚠️ Not enough Admin Reserved seats remaining!\n\nRequested: " + selectedPassengers.length + " seat(s)\nAvailable Reserved: " + stats.remainingReservedSeats + " seat(s).");
+      return;
+    }
+  } else if (isVillage) {
+    if (selectedPassengers.length > stats.remainingVillageSeats) {
+      renderBusBookingView();
+      alert("⚠️ Bus 1 village seats are full!\n\nPick-ups outside Coxhoe (" + chosenStop + ") travel on Bus 1 only.\nRequested: " + selectedPassengers.length + " seat(s)\nAvailable Village Seats on Bus 1: " + stats.remainingVillageSeats + ".");
+      return;
+    }
+  } else {
+    if (selectedPassengers.length > stats.remainingCoxhoeSeats) {
+      renderBusBookingView();
+      alert("⚠️ Not enough public coach seats remaining across active buses!\n\nRequested: " + selectedPassengers.length + " seat(s)\nAvailable Public Seats: " + stats.remainingCoxhoeSeats + ".");
+      return;
+    }
   }
 
   // 3. Ensure none of the non-guest passengers were just booked on another device
@@ -5768,6 +6702,9 @@ window.openBookingModal = async function() {
     return;
   }
 
+  var pricing = resolveTargetBusAndPricing(activeMatch, chosenStop, busPref, useAdminReserved);
+  var assignedBus = pricing.targetBus || stats.bus1;
+
   var adultCount = 0;
   var juniorCount = 0;
   selectedPassengers.forEach(function(p) {
@@ -5775,20 +6712,23 @@ window.openBookingModal = async function() {
     else adultCount++;
   });
 
-  var total = selectedBus.isFreeBus ? 0.00 : ((adultCount * selectedBus.adultFare) + (juniorCount * selectedBus.juniorFare));
+  var total = pricing.isFree ? 0.00 : ((adultCount * pricing.adultFare) + (juniorCount * pricing.juniorFare));
 
-  if (user.balance < total) {
-    renderBusBookingView();
-    alert("Insufficient funds! You have £" + user.balance.toFixed(2) + " but need £" + total.toFixed(2) + ".");
-    return;
+  // Bypass wallet balance & spend auth completely on Free Bus / Free Admin Reserved Seat (£0)
+  if (total > 0) {
+    if (user.balance < total) {
+      renderBusBookingView();
+      alert("Insufficient funds! You have £" + user.balance.toFixed(2) + " but need £" + total.toFixed(2) + ".");
+      return;
+    }
+
+    if (!window.verifyWalletSpendAuthorization(total, selectedPassengers.length + " Coach Seat(s) vs " + activeMatch.opponent)) {
+      renderBusBookingView();
+      return;
+    }
+
+    user.balance -= total;
   }
-
-  if (total > 0 && !window.verifyWalletSpendAuthorization(total, selectedPassengers.length + " Coach Seat(s) vs " + activeMatch.opponent)) {
-    renderBusBookingView();
-    return;
-  }
-
-  user.balance -= total;
 
   // Use 32-bit safe integer IDs so Supabase Postgres integer columns never reject the insert
   var baseId = Math.floor(100000 + (Date.now() % 800000000));
@@ -5796,11 +6736,15 @@ window.openBookingModal = async function() {
 
   selectedPassengers.forEach(function(p, idx) {
     var isJr = (p.type === "Junior" || p.type === "Child");
-    var seatFare = selectedBus.isFreeBus ? 0.00 : (isJr ? selectedBus.juniorFare : selectedBus.adultFare);
+    var seatFare = pricing.isFree ? 0.00 : (isJr ? pricing.juniorFare : pricing.adultFare);
     var newBooking = {
       id: baseId + idx,
       matchId: activeMatch.id,
-      busId: selectedBus.busId || 1,
+      busId: assignedBus.busId || 1,
+      busPreference: busPref,
+      isAdminReserved: !!useAdminReserved,
+      isFreeBusBooking: !!pricing.isFree,
+      manualBusOverride: false,
       name: p.name,
       bookedBy: user.name,
       bookedByMemberNo: user.memberNo,
@@ -5836,15 +6780,24 @@ window.openBookingModal = async function() {
     "Member",
     "Branch",
     "BUS_BOOKING",
-    "Coach vs " + activeMatch.opponent + " (" + selectedBus.title + "): " + bookedNames.join(", "),
+    "Coach vs " + activeMatch.opponent + " (" + (assignedBus.title || "Bus 1") + (pricing.isFree ? " • FREE" : "") + (useAdminReserved ? " • Admin Reserved" : "") + "): " + bookedNames.join(", "),
     total,
     0,
     total
   );
 
   await window.pushMasterStateToCloud();
+
+  window.sendBackgroundPushNotification({
+    channel: "busBooking",
+    title: pricing.isFree ? "🚌 Free Bus Seat Confirmed" : "🚌 Coach Seat Confirmed",
+    body: bookedNames.join(", ") + " booked vs " + activeMatch.opponent + " from " + chosenStop + (pricing.isFree ? " (FREE)" : (" (£" + total.toFixed(2) + ")")) + ".",
+    targetTab: "view-travel",
+    targetMemberName: user.name
+  });
+
   window.refreshAllViews();
-  alert("✓ Booking confirmed for: " + bookedNames.join(", ") + " on " + selectedBus.title + "!");
+  alert("✓ Booking confirmed for: " + bookedNames.join(", ") + (pricing.isFree ? " (FREE BUS)!" : "!") + "\nPickup: " + chosenStop + " • Bus #" + (assignedBus.busId || 1));
 };
 
 window.cancelMyBooking = function(bookingId) {
@@ -5874,11 +6827,20 @@ window.cancelMyBooking = function(bookingId) {
       body: "£" + refundAmount.toFixed(2) + " has been refunded to your wallet for " + booking.name + "'s cancelled seat.",
       targetTab: "view-profile",
       targetMemberName: payer.name
-    });  
+    });
+  } else {
+    window.sendBackgroundPushNotification({
+      channel: "busBooking",
+      title: "🚌 Coach Seat Cancelled",
+      body: "Your seat for " + booking.name + " has been cancelled and returned to the branch pool.",
+      targetTab: "view-travel",
+      targetMemberName: (payer && payer.name) || booking.bookedBy || booking.name
+    });
   }
 
   appState.bookings.splice(bIdx, 1);
   saveState();
+  window.pushMasterStateToCloud();
   window.refreshAllViews();
 
   if (sbClient) {
@@ -5889,7 +6851,9 @@ window.cancelMyBooking = function(bookingId) {
   }
 
   var curName = appState.currentUser ? appState.currentUser.name : "";
-  if (payer && payer.name !== curName) {
+  if (refundAmount === 0) {
+    alert("✓ Free coach seat cancelled for " + booking.name + ".");
+  } else if (payer && payer.name !== curName) {
     alert("✓ Seat cancelled for " + booking.name + ".\n£" + refundAmount.toFixed(2) + " has been refunded to the original payer (" + payer.name + ").");
   } else {
     alert("✓ Seat cancelled for " + booking.name + ".\n£" + refundAmount.toFixed(2) + " refunded to your wallet.");
@@ -5898,31 +6862,80 @@ window.cancelMyBooking = function(bookingId) {
 
 // --- AWAY FIXTURE EXPRESSIONS OF INTEREST (WITH FRIENDS & FAMILY PARTY) ---
 var currentAwayExtraMembers = [];
+var currentAwaySelectedFixtureId = null;
+var currentAwayCheckedNames = null;
+var currentAwayTreatAsGroup = false;
+
+function snapshotAwaySelectionFromDOM() {
+  var cbs = document.querySelectorAll(".away-party-member-cb");
+  if (cbs && cbs.length > 0) {
+    if (!currentAwayCheckedNames) currentAwayCheckedNames = {};
+    cbs.forEach(function(cb) {
+      var name = cb.getAttribute("data-name");
+      if (name) currentAwayCheckedNames[name.toLowerCase()] = !!cb.checked;
+    });
+  }
+  var grpCb = document.getElementById("away-treat-as-group-cb");
+  if (grpCb) currentAwayTreatAsGroup = !!grpCb.checked;
+}
+
+window.toggleAwayPartyCheckbox = function(cbEl) {
+  if (!cbEl) return;
+  if (!currentAwayCheckedNames) currentAwayCheckedNames = {};
+  var name = cbEl.getAttribute("data-name");
+  if (name) currentAwayCheckedNames[name.toLowerCase()] = !!cbEl.checked;
+};
+
+window.toggleAwayTreatAsGroup = function(isChecked) {
+  currentAwayTreatAsGroup = !!isChecked;
+};
 
 function renderMemberAwayView() {
   var sel = document.getElementById("member-away-game-select");
   var card = document.getElementById("member-away-status-card");
   if (!sel || !card) return;
 
+  var upcomingAway = getUpcomingAwayFixtures();
   var currentVal = sel.value;
   sel.innerHTML = "";
-  (appState.awayFixtures || []).forEach(function(f) {
-    var opt = document.createElement("option");
-    opt.value = f.id;
-    opt.textContent = f.opponent + " (A) • " + f.date;
-    if (currentVal === f.id) opt.selected = true;
-    sel.appendChild(opt);
-  });
-  if (!sel.value && appState.awayFixtures.length > 0) sel.value = appState.awayFixtures[0].id;
+  if (upcomingAway.length > 0) {
+    upcomingAway.forEach(function(f) {
+      var opt = document.createElement("option");
+      opt.value = f.id;
+      var compTag = (f.competition && f.competition !== "Premier League") ? (" • " + f.competition) : "";
+      opt.textContent = f.opponent + " (A)" + compTag + " • " + f.date;
+      if (String(currentVal) === String(f.id)) opt.selected = true;
+      sel.appendChild(opt);
+    });
+    if (!sel.value) sel.value = upcomingAway[0].id;
+  } else {
+    var emptyOpt = document.createElement("option");
+    emptyOpt.value = "";
+    emptyOpt.textContent = "No upcoming away fixtures scheduled";
+    emptyOpt.disabled = true;
+    emptyOpt.selected = true;
+    sel.appendChild(emptyOpt);
+    card.innerHTML = "<div class='text-xs text-muted' style='padding:10px; text-align:center;'>No upcoming away fixtures currently scheduled.</div>";
+    return;
+  }
 
-  var fixture = appState.awayFixtures.find(function(f) { return f.id === sel.value; }) || appState.awayFixtures[0];
+  var fixture = upcomingAway.find(function(f) { return String(f.id) === String(sel.value); }) || upcomingAway[0];
   if (!fixture) return;
+
+  // Reset transient checkbox state only when switching to a different away fixture
+  if (String(currentAwaySelectedFixtureId) !== String(fixture.id)) {
+    currentAwaySelectedFixtureId = fixture.id;
+    currentAwayExtraMembers = [];
+    currentAwayCheckedNames = null;
+    currentAwayTreatAsGroup = false;
+  }
 
   var cur = appState.currentUser ? appState.currentUser.name : "Gary Miller";
   var lead = getCurrentUserRecord();
 
-  var myReg = (appState.awayRegistrations || []).find(function(r) {
-    return r.fixtureId === fixture.id && (r.memberName === cur || (r.party && r.party.some(function(p) { return p.indexOf(cur) !== -1; })));
+  var myRegs = (appState.awayRegistrations || []).filter(function(r) {
+    if (!r || String(r.fixtureId) !== String(fixture.id)) return false;
+    return r.memberName === cur || r.submittedBy === cur || (r.party && r.party.some(function(p) { return p.indexOf(cur) !== -1; }));
   });
 
   var html = 
@@ -5932,38 +6945,68 @@ function renderMemberAwayView() {
     "</div>" +
     "<div class='text-xs text-muted mt-1'>Branch Ticket Quota: <strong>" + (fixture.isTba ? "TBA (To Be Confirmed)" : fixture.allocation + " Tickets") + "</strong></div>";
 
-    if (myReg) {
-      var partyCount = (myReg.party && myReg.party.length) ? myReg.party.length : 1;
-      var pkgTotal = Number(fixture.packagePrice || 45.00) * partyCount;
-      html += 
-        "<div style='background:#1e293b; padding:8px 10px; border-radius:6px; margin:10px 0; font-size:11px;'>" +
-          "<div>Status: " + (myReg.paid
-            ? "<strong style='color:var(--green);'>✓ CONFIRMED & PAID</strong>"
-            : (myReg.allocated ? "<strong style='color:var(--safc-gold);'>🎟️ TICKET ALLOCATED — PAYMENT DUE</strong>" : "<strong style='color:var(--safc-gold);'>⏳ Interest Registered (Awaiting Allocation)</strong>")) + "</div>" +
-          "<div style='color:#cbd5e1; margin-top:4px;'>Applicants (" + partyCount + "): <strong>" + (myReg.party ? myReg.party.join(", ") : myReg.memberName) + "</strong></div>" +
+  if (myRegs.length > 0) {
+    var unpaidAllocated = myRegs.filter(function(r) { return r.allocated && !r.paid; });
+    var anyUnpaid = myRegs.some(function(r) { return !r.paid; });
+    var unpaidTickets = 0;
+    unpaidAllocated.forEach(function(r) {
+      unpaidTickets += (r.individualized ? 1 : ((r.party && r.party.length) ? r.party.length : 1));
+    });
+    var pkgTotal = Number(fixture.packagePrice || 45.00) * unpaidTickets;
+
+    html += "<div style='background:#1e293b; padding:8px 10px; border-radius:6px; margin:10px 0; font-size:11px;'>";
+    html += "<div style='font-size:10px; color:var(--safc-gold); font-weight:800; margin-bottom:6px;'>📋 YOUR REGISTERED APPLICANTS (" + myRegs.length + "):</div>";
+    myRegs.forEach(function(r) {
+      var statusLabel = r.paid
+        ? "<strong style='color:var(--green);'>✓ CONFIRMED &amp; PAID</strong>"
+        : (r.allocated
+          ? "<strong style='color:var(--safc-gold);'>🎟️ SUCCESSFUL — PAYMENT DUE</strong>"
+          : (r.outcome === "unsuccessful"
+            ? "<strong style='color:#f87171;'>✕ UNSUCCESSFUL</strong>"
+            : "<strong style='color:#94a3b8;'>⏳ Awaiting Allocation</strong>"));
+      var groupBadge = r.treatAsGroup ? " <span style='background:#312e81; color:#c7d2fe; font-size:8px; padding:1px 4px; border-radius:3px; font-weight:700;'>Group</span>" : "";
+      html +=
+        "<div style='display:flex; justify-content:space-between; align-items:center; background:#0f172a; padding:5px 8px; border-radius:5px; margin-bottom:4px; font-size:10px;'>" +
+          "<span><strong>" + r.memberName + "</strong>" + groupBadge + "</span>" +
+          "<span>" + statusLabel + "</span>" +
         "</div>";
-  
-      if (myReg.allocated && !myReg.paid) {
-        html += "<button class='btn btn-gold btn-sm' style='width:100%; margin-bottom:6px;' onclick='window.payForAwayTicketAndBus(\"" + fixture.id + "\")'>💳 Pay for Ticket & Bus (£" + pkgTotal.toFixed(2) + ")</button>";
-      }
-      if (!myReg.paid && fixture.status !== "Closed") {
-        html += "<button class='btn btn-outline btn-sm' style='width:100%; color:#ef4444; border-color:#ef4444;' onclick='window.withdrawAwayInterest(\"" + fixture.id + "\")'>Withdraw Expression of Interest</button>";
-      }
-    } else if (fixture.status === "Closed") {
-      html += 
-        "<div style='background:#0f172a; border:1px dashed #475569; padding:12px; border-radius:8px; text-align:center; margin-top:10px; font-size:11px; color:#94a3b8;'>" +
-          "🔒 <strong>Expressions of Interest Closed</strong><br>Applications for this away fixture are no longer being accepted." +
-        "</div>";
-    } else {
+    });
+    html += "</div>";
+
+    if (unpaidAllocated.length > 0) {
+      html += "<button class='btn btn-gold btn-sm' style='width:100%; margin-bottom:6px;' onclick='window.payForAwayTicketAndBus(\"" + fixture.id + "\")'>💳 Pay for Allocated Ticket(s) &amp; Bus (£" + pkgTotal.toFixed(2) + ")</button>";
+    }
+    if (anyUnpaid && fixture.status !== "Closed") {
+      html += "<button class='btn btn-outline btn-sm' style='width:100%; color:#ef4444; border-color:#ef4444;' onclick='window.withdrawAwayInterest(\"" + fixture.id + "\")'>Withdraw Expression of Interest</button>";
+    }
+  } else if (fixture.status === "Closed") {
+    html += 
+      "<div style='background:#0f172a; border:1px dashed #475569; padding:12px; border-radius:8px; text-align:center; margin-top:10px; font-size:11px; color:#94a3b8;'>" +
+        "🔒 <strong>Expressions of Interest Closed</strong><br>Applications for this away fixture are no longer being accepted." +
+      "</div>";
+  } else {
     var myFriends = (appState.friendsAndFamily || []).filter(function(f) { return f.owner === cur && f.status === "approved"; });
     var leadCat = isMemberUnder18(lead) ? "Child" : (lead.category || "Adult");
+
+    if (!currentAwayCheckedNames) {
+      currentAwayCheckedNames = {};
+      currentAwayCheckedNames[lead.name.toLowerCase()] = true;
+    }
+
+    var isCheckedFor = function(name, defaultChecked) {
+      var key = String(name || "").toLowerCase();
+      if (Object.prototype.hasOwnProperty.call(currentAwayCheckedNames, key)) {
+        return !!currentAwayCheckedNames[key];
+      }
+      return !!defaultChecked;
+    };
 
     html += 
       "<div style='margin-top:10px; background:#1e293b; padding:10px; border-radius:8px; border:1px solid #334155;'>" +
         "<label class='form-label' style='color:var(--safc-gold); margin-bottom:6px;'>👥 Select Applicants (You & Friends/Family)</label>" +
         "<div style='background:#0f172a; padding:6px 8px; border-radius:6px; margin-bottom:4px; font-size:11px;'>" +
           "<label style='display:flex; align-items:center; gap:8px; cursor:pointer;'>" +
-            "<input type='checkbox' class='away-party-member-cb' data-name='" + lead.name + "' data-type='" + leadCat + "' checked /> " +
+            "<input type='checkbox' class='away-party-member-cb' data-name='" + lead.name + "' data-type='" + leadCat + "' " + (isCheckedFor(lead.name, true) ? "checked" : "") + " onchange='window.toggleAwayPartyCheckbox(this)' /> " +
             "<span><strong>" + lead.name + "</strong> <span style='font-size:9px; color:var(--safc-gold);'>(" + leadCat + " • Lead)</span></span>" +
           "</label>" +
         "</div>";
@@ -5972,7 +7015,7 @@ function renderMemberAwayView() {
       html += 
         "<div style='background:#0f172a; padding:6px 8px; border-radius:6px; margin-bottom:4px; font-size:11px;'>" +
           "<label style='display:flex; align-items:center; gap:8px; cursor:pointer;'>" +
-            "<input type='checkbox' class='away-party-member-cb' data-name='" + f.targetName + "' data-type='" + (f.type || "Adult") + "' /> " +
+            "<input type='checkbox' class='away-party-member-cb' data-name='" + f.targetName + "' data-type='" + (f.type || "Adult") + "' " + (isCheckedFor(f.targetName, false) ? "checked" : "") + " onchange='window.toggleAwayPartyCheckbox(this)' /> " +
             "<span><strong>" + f.targetName + "</strong> <span style='font-size:9px; color:var(--safc-gold);'>(" + (f.type || "Adult") + " • " + f.relation + ")</span></span>" +
           "</label>" +
         "</div>";
@@ -5982,7 +7025,7 @@ function renderMemberAwayView() {
       html += 
         "<div style='display:flex; justify-content:space-between; align-items:center; background:#0f172a; padding:6px 8px; border-radius:6px; margin-bottom:4px; font-size:11px;'>" +
           "<label style='display:flex; align-items:center; gap:8px; cursor:pointer;'>" +
-            "<input type='checkbox' class='away-party-member-cb' data-name='" + extra.name + "' data-type='" + extra.type + "' checked /> " +
+            "<input type='checkbox' class='away-party-member-cb' data-name='" + extra.name + "' data-type='" + extra.type + "' " + (isCheckedFor(extra.name, true) ? "checked" : "") + " onchange='window.toggleAwayPartyCheckbox(this)' /> " +
             "<span><strong>" + extra.name + "</strong> <span style='font-size:9px; color:var(--safc-gold);'>(" + extra.type + " • Member)</span></span>" +
           "</label>" +
           "<button class='btn btn-outline btn-sm' style='padding:1px 6px; font-size:9px; color:#ef4444; border-color:#ef4444;' onclick='window.removeAwayExtraMember(" + eIdx + ")'>✕</button>" +
@@ -5995,6 +7038,10 @@ function renderMemberAwayView() {
           "<input type='text' id='away-search-member-input' class='form-input' placeholder='Type member name or #...' autocomplete='off' style='font-size:11px; padding:5px;' oninput='window.handleAwayMemberSearch(this.value)' />" +
           "<div id='away-member-autocomplete-box' class='autocomplete-dropdown' style='display:none;'></div>" +
         "</div>" +
+        "<label style='display:flex; align-items:center; gap:8px; background:#0f172a; border:1px solid #4f46e5; padding:7px 9px; border-radius:6px; margin-top:8px; font-size:10px; color:#c7d2fe; cursor:pointer;'>" +
+          "<input type='checkbox' id='away-treat-as-group-cb' " + (currentAwayTreatAsGroup ? "checked" : "") + " onchange='window.toggleAwayTreatAsGroup(this.checked)' />" +
+          "<span><strong>👥 Treat us as a group</strong> — links your selected applicants visually for the committee (loyalty points remain individual)</span>" +
+        "</label>" +
         "<button class='btn btn-red btn-sm mt-2' style='width:100%;' onclick='window.registerAwayInterest(\"" + fixture.id + "\")'>Register Expression of Interest</button>" +
       "</div>";
   }
@@ -6038,49 +7085,91 @@ window.handleAwayMemberSearch = function(query) {
 };
 
 window.selectAwayExtraMember = function(name, type) {
-  currentAwayExtraMembers.push({ name: name, type: type || "Adult" });
+  // Preserve every previously ticked family/member checkbox and group flag BEFORE re-rendering
+  snapshotAwaySelectionFromDOM();
+  if (!currentAwayCheckedNames) currentAwayCheckedNames = {};
+  var alreadyExists = currentAwayExtraMembers.some(function(e) { return e.name.toLowerCase() === String(name).toLowerCase(); });
+  if (!alreadyExists) {
+    currentAwayExtraMembers.push({ name: name, type: type || "Adult" });
+  }
+  currentAwayCheckedNames[String(name).toLowerCase()] = true;
   renderMemberAwayView();
 };
 
 window.removeAwayExtraMember = function(idx) {
-  currentAwayExtraMembers.splice(idx, 1);
+  snapshotAwaySelectionFromDOM();
+  var removed = currentAwayExtraMembers.splice(idx, 1)[0];
+  if (removed && currentAwayCheckedNames) {
+    delete currentAwayCheckedNames[String(removed.name).toLowerCase()];
+  }
   renderMemberAwayView();
 };
 
 window.registerAwayInterest = function(fixtureId) {
   if (!verifyMembershipAccess("apply for away tickets")) return;
 
+  snapshotAwaySelectionFromDOM();
   var cur = appState.currentUser ? appState.currentUser.name : "Gary Miller";
-  var party = [];
+  var selectedPeople = [];
   document.querySelectorAll(".away-party-member-cb:checked").forEach(function(cb) {
-    party.push(cb.getAttribute("data-name") + " (" + cb.getAttribute("data-type") + ")");
+    selectedPeople.push({
+      name: cb.getAttribute("data-name"),
+      type: cb.getAttribute("data-type") || "Adult"
+    });
   });
 
-  if (party.length === 0) {
+  if (selectedPeople.length === 0) {
     alert("Please select at least 1 member for the away ticket application.");
     return;
   }
 
-  appState.awayRegistrations.push({
-    fixtureId: fixtureId,
-    memberName: cur,
-    party: party,
-    allocated: false
+  var grpCb = document.getElementById("away-treat-as-group-cb");
+  var treatAsGroup = grpCb ? !!grpCb.checked : !!currentAwayTreatAsGroup;
+  var groupId = (treatAsGroup && selectedPeople.length > 1) ? ("GRP-" + Date.now()) : null;
+  var baseTs = Date.now();
+  var addedLabels = [];
+
+  selectedPeople.forEach(function(person, idx) {
+    var exists = (appState.awayRegistrations || []).some(function(r) {
+      return r && String(r.fixtureId) === String(fixtureId) && r.memberName === person.name;
+    });
+    if (!exists) {
+      appState.awayRegistrations.push({
+        id: "eoi-" + baseTs + "-" + idx,
+        fixtureId: fixtureId,
+        memberName: person.name,
+        memberType: person.type,
+        submittedBy: cur,
+        groupId: groupId,
+        treatAsGroup: !!(treatAsGroup && selectedPeople.length > 1),
+        party: [person.name + " (" + person.type + ")"],
+        allocated: false,
+        outcome: "pending",
+        paid: false,
+        individualized: true
+      });
+      addedLabels.push(person.name + " (" + person.type + ")");
+    }
   });
 
   currentAwayExtraMembers = [];
+  currentAwayCheckedNames = null;
+  currentAwayTreatAsGroup = false;
   saveState();
+  window.pushMasterStateToCloud();
   renderMemberAwayView();
-  alert("✓ Expression of interest submitted for " + party.length + " ticket(s):\n" + party.join(", "));
+  alert("✓ Expression of interest submitted for " + addedLabels.length + " member(s):\n" + addedLabels.join(", ") + (groupId ? "\n\n👥 Linked as a Group Request." : ""));
 };
 
 window.withdrawAwayInterest = function(fixtureId) {
   var cur = appState.currentUser ? appState.currentUser.name : "Gary Miller";
-  appState.awayRegistrations = appState.awayRegistrations.filter(function(r) {
-    var isMine = r.memberName === cur || (r.party && r.party.some(function(p) { return p.indexOf(cur) !== -1; }));
-    return !(r.fixtureId === fixtureId && isMine);
+  appState.awayRegistrations = (appState.awayRegistrations || []).filter(function(r) {
+    if (!r || String(r.fixtureId) !== String(fixtureId)) return true;
+    var isMine = r.memberName === cur || r.submittedBy === cur || (r.party && r.party.some(function(p) { return p.indexOf(cur) !== -1; }));
+    return !(isMine && !r.paid);
   });
   saveState();
+  window.pushMasterStateToCloud();
   renderMemberAwayView();
 };
 
@@ -6812,7 +7901,7 @@ function renderDirectMessagesView() {
   container.innerHTML = 
     "<div style='margin-bottom:8px;'><label class='form-label' style='font-size:9px;'>Conversation With</label><select class='form-select' onchange='window._activeDMRecipient=this.value; renderDirectMessagesView();'>" + optionsHtml + "</select></div>" +
     "<div id='active-dm-feed' style='background:#0f172a; padding:10px; border-radius:8px; height:160px; overflow-y:auto; margin-bottom:8px; border:1px solid #334155;'>" + messagesHtml + "</div>" +
-    "<div style='display:flex; gap:6px;'><input type='text' id='dm-message-input' class='form-input' placeholder='Type private message...' style='font-size:11px;' /><button class='btn btn-red btn-sm' onclick='window.sendDirectMessage()'>Send</button></div>";
+    "<div style='display:flex; gap:6px;'><input type='text' id='dm-message-input' class='form-input' placeholder='Type private message...' autocomplete='off' style='font-size:11px;' /><button class='btn btn-red btn-sm' onclick='window.sendDirectMessage()'>Send</button></div>";
 
   var feedEl = document.getElementById("active-dm-feed");
   if (feedEl) feedEl.scrollTop = feedEl.scrollHeight;
@@ -6955,14 +8044,14 @@ window.openMailboxThreadModal = function(ticketId) {
     }
     html += "</div>";
     html += "<div style='display:flex; gap:4px; margin-bottom:12px;'>" +
-      "<input type='text' id='admin-internal-note-input' class='form-input' placeholder='Add private committee note...' style='font-size:11px;' />" +
+      "<input type='text' id='admin-internal-note-input' class='form-input' placeholder='Add private committee note...' autocomplete='off' style='font-size:11px;' />" +
       "<button class='btn btn-gold btn-sm' onclick='window.submitAdminInternalNote(\"" + ticket.id + "\")'>+ Note</button>" +
     "</div>";
   }
 
   html += 
     "<div style='display:flex; gap:4px;'>" +
-      "<input type='text' id='public-reply-input' class='form-input' placeholder='Type reply to thread...' style='font-size:11px;' />" +
+      "<input type='text' id='public-reply-input' class='form-input' placeholder='Type reply to thread...' autocomplete='off' style='font-size:11px;' />" +
       "<button class='btn btn-red btn-sm' onclick='window.submitPublicReply(\"" + ticket.id + "\")'>Send</button>" +
     "</div>";
 
@@ -7059,6 +8148,19 @@ window.submitPublicReply = async function(ticketId) {
       targetTab: "view-comms",
       targetMemberName: ticket.member
     });
+  } else {
+    var admins = (appState.users || []).filter(function(u) {
+      return u && u.role === "admin" && u.name && u.name !== current;
+    });
+    admins.forEach(function(adm) {
+      window.sendBackgroundPushNotification({
+        channel: "helpdeskReplies",
+        title: "🛟 Member Helpdesk Reply (#" + ticket.id + ")",
+        body: current + ": " + text,
+        targetTab: "view-comms",
+        targetMemberName: adm.name
+      });
+    });
   }
   window.openMailboxThreadModal(ticketId);
   updateCommsBadge();
@@ -7108,6 +8210,18 @@ window.submitMemberHelpdeskTicket = async function() {
   }
 
   await window.pushMasterStateToCloud();
+  var admins = (appState.users || []).filter(function(u) {
+    return u && u.role === "admin" && u.name && u.name !== current;
+  });
+  admins.forEach(function(adm) {
+    window.sendBackgroundPushNotification({
+      channel: "helpdeskReplies",
+      title: "🛟 New Helpdesk Ticket (#" + newId + ")",
+      body: current + " (" + topic + "): " + text,
+      targetTab: "view-comms",
+      targetMemberName: adm.name
+    });
+  });
   renderCommitteeDeskView();
   updateCommsBadge();
   alert("✓ Ticket #" + newId + " submitted to the Committee Helpdesk.");
@@ -7757,9 +8871,13 @@ window.registerDeviceForBackgroundPush = async function(showStatusAlert) {
 };
 
 window.sendBackgroundPushNotification = async function(opts) {
-  if (!sbClient || !opts) return;
+  if (!opts) return false;
+  if (!sbClient || !sbClient.functions || typeof sbClient.functions.invoke !== "function") {
+    console.error("Background push notification skipped: Supabase client/functions unavailable.", opts);
+    return false;
+  }
   try {
-    await sbClient.functions.invoke("send-push", {
+    var res = await sbClient.functions.invoke("send-push", {
       body: {
         clubId: window.ACTIVE_CLUB_ID,
         title: opts.title || "Coxhoe Branch SAFC",
@@ -7770,8 +8888,14 @@ window.sendBackgroundPushNotification = async function(opts) {
         channel: opts.channel || null
       }
     });
+    if (res && res.error) {
+      console.error("Background push notification error:", res.error, opts);
+      return false;
+    }
+    return true;
   } catch (e) {
-    console.warn("Background push invoke warning:", e);
+    console.error("Background push notification failed:", e, opts);
+    return false;
   }
 };
 

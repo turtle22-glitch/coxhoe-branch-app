@@ -350,12 +350,6 @@
           </div>
         </div>
 
-        <!-- Coach Selector if Multiple Buses Provisioned -->
-        <div id="booking-bus-selector-group" class="form-group" style="display:none;">
-          <label class="form-label">Select Coach</label>
-          <select id="booking-bus-select" class="form-select" onchange="window.updateBookingCoachUI()"></select>
-        </div>
-
         <!-- Confirmed Bookings for this Match -->
         <div id="my-active-bookings-summary" style="margin-bottom:10px;"></div>
 
@@ -367,7 +361,7 @@
           <div style="position:relative; margin-bottom:6px;">
             <label class="form-label" style="font-size:9px;">Add Another Branch Member</label>
             <div style="display:flex; gap:4px;">
-              <input type="text" id="party-search-member-input" class="form-input" placeholder="Type name or member #..." style="font-size:11px; padding:5px;" oninput="window.handlePartyMemberSearch(this.value)" />
+              <input type="text" id="party-search-member-input" class="form-input" placeholder="Type name or member #..." autocomplete="off" style="font-size:11px; padding:5px;" oninput="window.handlePartyMemberSearch(this.value)" />
             </div>
             <div id="party-member-autocomplete-box" class="autocomplete-dropdown" style="display:none;"></div>
           </div>
@@ -375,7 +369,7 @@
           <div style="margin-bottom:8px;">
             <label class="form-label" style="font-size:9px;">Add Non-Member Guest</label>
             <div style="display:flex; gap:4px;">
-              <input type="text" id="party-guest-name-input" class="form-input" placeholder="Guest Full Name..." style="font-size:11px; padding:5px; flex:2;" />
+              <input type="text" id="party-guest-name-input" class="form-input" placeholder="Guest Full Name..." autocomplete="off" style="font-size:11px; padding:5px; flex:2;" />
               <select id="party-guest-type-select" class="form-select" style="font-size:11px; padding:5px; flex:1;">
                 <option value="Adult">Adult</option>
                 <option value="Junior">Junior</option>
@@ -385,8 +379,29 @@
           </div>
 
           <div class="form-group" style="margin-bottom:6px;">
-            <label class="form-label">Pickup Point</label>
+            <label class="form-label">Pick-up Location</label>
             <select id="booking-stop" class="form-select" onchange="window.updatePartyStopSelection()"></select>
+          </div>
+
+          <!-- Optional Bus Preference (Single Pool Booking) -->
+          <div id="booking-bus-preference-group" class="form-group" style="margin-bottom:8px;">
+            <label class="form-label" for="booking-bus-preference">Bus Preference (Optional)</label>
+            <select id="booking-bus-preference" class="form-select" onchange="window.updatePartyFareCalculation()">
+              <option value="none">No Preference</option>
+              <option value="1">Bus 1</option>
+              <option value="2">Bus 2</option>
+            </select>
+            <div id="booking-bus-preference-note" style="font-size:9px; color:#94a3b8; margin-top:4px; line-height:1.35;">
+              Bus preference is not guaranteed if another bus also serves your pick-up point.
+            </div>
+          </div>
+
+          <!-- Admin-Only Reserved Seat Booking Option -->
+          <div id="booking-admin-reserved-group" style="display:none; background:#0f172a; border:1px solid var(--safc-gold); padding:7px 9px; border-radius:6px; margin-bottom:8px;">
+            <label style="display:flex; align-items:center; gap:8px; font-size:10px; color:var(--safc-gold); cursor:pointer; font-weight:700;">
+              <input type="checkbox" id="booking-use-admin-reserved" onchange="window.updatePartyFareCalculation()" />
+              <span id="booking-admin-reserved-label">🛡️ Book into Admin Reserved Seat(s)</span>
+            </label>
           </div>
 
           <div id="party-fare-breakdown" style="background:#0f172a; padding:6px 8px; border-radius:4px; font-size:11px; margin-bottom:8px;">
@@ -524,7 +539,7 @@
         </div>
         <div class="form-group">
           <label class="form-label">Your Message</label>
-          <textarea id="helpdesk-query" class="form-input" style="height:60px;" placeholder="Message on-call committee volunteers..."></textarea>
+          <textarea id="helpdesk-query" class="form-input" autocomplete="off" style="height:60px;" placeholder="Message on-call committee volunteers..."></textarea>
         </div>
         <button class="btn btn-red btn-sm" onclick="submitMemberHelpdeskTicket()">Submit Query to Committee</button>
       </div>
@@ -558,22 +573,22 @@
 
         <div class="form-group" style="margin-bottom:6px;">
           <label class="form-label" style="font-size:9px;">Branch Nickname / Known As (Optional)</label>
-          <input type="text" id="profile-edit-nickname" class="form-input" placeholder="e.g. Gaz" style="font-size:11px; padding:5px;" />
+          <input type="text" id="profile-edit-nickname" class="form-input" autocomplete="off" placeholder="e.g. Gaz" style="font-size:11px; padding:5px;" />
         </div>
 
         <div class="form-group" style="margin-bottom:6px;">
           <label class="form-label" style="font-size:9px;">Matchday Mobile Number</label>
-          <input type="tel" id="profile-edit-phone" class="form-input" placeholder="e.g. 07700 900123" style="font-size:11px; padding:5px;" />
+          <input type="tel" id="profile-edit-phone" class="form-input" autocomplete="off" placeholder="e.g. 07700 900123" style="font-size:11px; padding:5px;" />
         </div>
 
         <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-bottom:8px;">
           <div>
             <label class="form-label" style="font-size:9px;">Emergency Contact Name</label>
-            <input type="text" id="profile-edit-emergency-name" class="form-input" placeholder="Next of Kin / Parent" style="font-size:11px; padding:5px;" />
+            <input type="text" id="profile-edit-emergency-name" class="form-input" autocomplete="off" placeholder="Next of Kin / Parent" style="font-size:11px; padding:5px;" />
           </div>
           <div>
             <label class="form-label" style="font-size:9px;">Emergency Phone</label>
-            <input type="tel" id="profile-edit-emergency-phone" class="form-input" placeholder="Emergency Number" style="font-size:11px; padding:5px;" />
+            <input type="tel" id="profile-edit-emergency-phone" class="form-input" autocomplete="off" placeholder="Emergency Number" style="font-size:11px; padding:5px;" />
           </div>
         </div>
 
@@ -674,7 +689,7 @@
           </div>
           <div>
             <label class="form-label" style="font-size:9px;">Search</label>
-            <input type="text" id="filter-statement-search" class="form-input" placeholder="Search description..." style="padding:5px; font-size:11px;" oninput="renderWalletStatement()" />
+            <input type="text" id="filter-statement-search" class="form-input" autocomplete="off" placeholder="Search description..." style="padding:5px; font-size:11px;" oninput="renderWalletStatement()" />
           </div>
         </div>
 
@@ -722,6 +737,11 @@
     <button id="nav-profile" class="nav-item" onclick="switchTab('view-profile', this)">
       <span class="nav-icon">🪪</span>
       <span>My Pass</span>
+    </button>
+    <button id="nav-admin" class="nav-item" style="display:none; position:relative;" onclick="openAdminDrawer()" aria-label="Admin Panel">
+      <span class="nav-icon">🛡️</span>
+      <span>Admin</span>
+      <span id="nav-admin-badge" class="badge-red" style="display:none; position:absolute; top:2px; right:4px; font-size:9px; min-width:16px; height:16px; line-height:16px; border-radius:999px; padding:0 4px;">0</span>
     </button>
   </nav>
 
@@ -807,9 +827,9 @@
 
         <div class="highlight-box mt-3">
           <h4>⚡ 24-Hour Cutoff Allocation Engine</h4>
-          <p class="text-xs text-muted">Buses automatically balance and allocate 24 hours prior to scheduled kick-off. Use the override button below only as a manual backup.</p>
+          <p class="text-xs text-muted">Buses automatically allocate 24 hours prior to kick-off (non-Coxhoe villages to Bus 1, linked families together, Coxhoe preferences honored with automatic overflow). Manual overrides are preserved.</p>
           <div id="admin-allocation-status-summary" class="admin-card mt-2"></div>
-          <button class="btn btn-gold btn-block mt-2" onclick="window.adminRunAllocationBackup()">⚡ Run Early Allocation Cutoff (Backup Override)</button>
+          <button id="btn-run-allocator-now" class="btn btn-gold btn-block mt-2" onclick="window.adminRunAllocationBackup()">⚡ Run Allocator Now</button>
         </div>
 
         <!-- Upgraded Door Check-In Console & Offline Manifest Suite -->
@@ -825,12 +845,12 @@
               📥 Export CSV
             </button>
           </div>
-          <p class="text-xs text-muted mt-1 mb-2">Tap passenger to check them in at coach door. Works offline with automatic cloud reconciliation.</p>
+          <p class="text-xs text-muted mt-1 mb-2">Tap passenger to check them in at coach door, or reassign coaches manually below.</p>
 
           <!-- Search & Filter Controls -->
           <div style="background:#0f172a; padding:8px; border-radius:6px; margin-bottom:8px; border:1px solid #334155;">
             <div class="form-group" style="margin-bottom:6px;">
-              <input type="text" id="manifest-search-input" class="form-input" placeholder="🔍 Search passenger name..." style="padding:6px; font-size:11px;" oninput="window.filterAdminManifest()" />
+              <input type="text" id="manifest-search-input" class="form-input" autocomplete="off" placeholder="🔍 Search passenger name..." style="padding:6px; font-size:11px;" oninput="window.filterAdminManifest()" />
             </div>
 
             <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px;">
@@ -868,7 +888,7 @@
           <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-bottom:6px;">
             <div>
               <label class="form-label" style="font-size:9px;">Season</label>
-              <input type="text" id="agm-season-input" class="form-input" style="padding:5px; font-size:11px;" value="2026/27" />
+              <input type="text" id="agm-season-input" class="form-input" autocomplete="off" style="padding:5px; font-size:11px;" value="2026/27" />
             </div>
             <div>
               <label class="form-label" style="font-size:9px;">Payment Due Date</label>
@@ -960,20 +980,20 @@
           <h4>📢 Broadcast Notice / News Item</h4>
           <p class="text-xs text-muted">Publishes rich news with optional photo banners & web/social links directly to member home feeds.</p>
           <div class="form-group mt-2">
-            <input type="text" id="admin-news-title" class="form-input" placeholder="Headline (e.g. Boxing Day Coach Timetable)" />
+            <input type="text" id="admin-news-title" class="form-input" autocomplete="off" placeholder="Headline (e.g. Boxing Day Coach Timetable)" />
           </div>
           <div class="form-group">
-            <textarea id="admin-news-body" class="form-input" rows="3" placeholder="Announcement details..."></textarea>
+            <textarea id="admin-news-body" class="form-input" autocomplete="off" rows="3" placeholder="Announcement details..."></textarea>
           </div>
           <div class="form-group">
-            <input type="url" id="admin-news-image-url" class="form-input" placeholder="Photo/Image URL (Optional, e.g. https://.../photo.jpg)" />
+            <input type="url" id="admin-news-image-url" class="form-input" autocomplete="off" placeholder="Photo/Image URL (Optional, e.g. https://.../photo.jpg)" />
           </div>
           <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px;">
             <div class="form-group">
-              <input type="url" id="admin-news-link-url" class="form-input" placeholder="Website / Social Link (Optional)" />
+              <input type="url" id="admin-news-link-url" class="form-input" autocomplete="off" placeholder="Website / Social Link (Optional)" />
             </div>
             <div class="form-group">
-              <input type="text" id="admin-news-link-text" class="form-input" placeholder="Link Button Label (e.g. Read Club Post)" />
+              <input type="text" id="admin-news-link-text" class="form-input" autocomplete="off" placeholder="Link Button Label (e.g. Read Club Post)" />
             </div>
           </div>
           <button class="btn btn-gold btn-block btn-sm" onclick="window.adminPostAnnouncement()">Broadcast Notice</button>
@@ -1290,7 +1310,7 @@
       <div style="background:#0f172a; padding:10px 12px; border-radius:8px; border:1px solid #334155;">
         <label class="form-label">4-Digit Quick-Unlock & Spend PIN</label>
         <div style="display:flex; gap:6px; align-items:center;">
-          <input type="password" id="settings-pin-input" class="form-input" maxlength="4" inputmode="numeric" pattern="[0-9]*" placeholder="Enter 4-digit PIN..." style="flex:1; letter-spacing:4px; text-align:center;" />
+          <input type="password" id="settings-pin-input" class="form-input" autocomplete="off" maxlength="4" inputmode="numeric" pattern="[0-9]*" placeholder="Enter 4-digit PIN..." style="flex:1; letter-spacing:4px; text-align:center;" />
           <button type="button" class="btn btn-gold btn-sm" onclick="window.saveMemberSecurityPin()">Save PIN</button>
           <button type="button" id="btn-clear-pin" class="btn btn-outline btn-sm" style="display:none; color:#f87171; border-color:#ef4444;" onclick="window.clearMemberSecurityPin()">Clear</button>
         </div>
