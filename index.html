@@ -541,8 +541,11 @@
           <div class="profile-avatar-badge" onclick="document.getElementById('profile-avatar-file-input').click()">📷</div>
           <input type="file" id="profile-avatar-file-input" accept="image/*" style="display:none;" onchange="window.handleProfilePhotoUpload(event)" />
         </div>
-        <div>
-          <span style="font-size:9px; font-weight:800; color:var(--safc-gold);">BRANCH MEMBER IDENTITY</span>
+        <div style="flex:1;">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+            <span style="font-size:9px; font-weight:800; color:var(--safc-gold);">BRANCH MEMBER IDENTITY</span>
+            <div id="profile-pass-crest-badge" class="club-crest-slot" style="width:28px; height:28px; border-radius:50%; border:1.5px solid var(--safc-gold); background:#0f172a; display:flex; align-items:center; justify-content:center; overflow:hidden; font-size:8px; font-weight:900; color:var(--safc-gold); flex-shrink:0;">SAFC</div>
+          </div>
           <h2 id="card-name" style="font-size:16px; font-weight:800; margin:2px 0;">Gary Miller</h2>
           <div id="card-no" style="font-size:11px; color:var(--text-muted);">Member #COX-084</div>
           <button id="btn-remove-profile-photo" type="button" class="btn btn-outline btn-sm" style="display:none; margin-top:6px; padding:2px 8px; font-size:9px; color:#f87171; border-color:#ef4444;" onclick="window.removeMemberProfilePhoto()">🗑️ Remove Photo</button>
@@ -785,6 +788,7 @@
       <div id="admin-pane-modules" class="admin-pane">
         <h4>🧩 Sectional App Modules & Feature Toggles</h4>
         <p class="text-xs text-muted mb-2">Enable or disable entire functional sections of the app. Disabled features vanish from member navigation and views instantly.</p>
+        <input type="file" id="admin-crest-file-input" accept="image/*" style="display:none;" onchange="window.handleClubCrestUpload(event)" />
         <div id="admin-modules-switches-container"></div>
       </div>
       

@@ -605,7 +605,7 @@ function saveState() {
 }
 
 window.pushMasterStateToCloud = async function() {
-  if (!sbClient || !appState.currentUser) return;
+  if (!sbClient || !appState.currentUser) return false;
 
   // Ensure any locally saved PIN/Biometrics on this device are copied into appState.users before pushing
   (appState.users || []).forEach(function(u) {
@@ -636,13 +636,15 @@ window.pushMasterStateToCloud = async function() {
     if (pushRes && pushRes.error) {
       console.error("Cloud state push rejected:", pushRes.error);
       alert("⚠️ Cloud sync failed (" + pushRes.error.message + "). Please sign out and sign back in with your email and password.");
-      return;
+      return false;
     }
 
     var cur = getCurrentUserRecord();
     if (cur) await window.syncMemberRecordToSupabase(cur);
+    return true;
   } catch (err) {
     console.warn("Cloud state push error:", err);
+    return false;
   }
 };
 
@@ -708,6 +710,7 @@ function checkIncomingRecipientNotifications(incomingState) {
 
 function applyIncomingCloudState(stateData, forceApply) {
   if (!stateData || typeof stateData !== "object") return;
+  if (window._isUploadingClubCrest) return;
   // Use strict !== comparison so slight clock differences between phone and PC never drop updates
   if (!forceApply && stateData._syncTs && stateData._syncTs <= _lastCloudSyncTimestamp) return;
 
@@ -732,6 +735,7 @@ function applyIncomingCloudState(stateData, forceApply) {
   }
 
   saveLocalCacheOnly();
+  if (typeof window.applyClubIdentity === "function") window.applyClubIdentity();
   window.refreshAllViews();
 
   var drawer = document.getElementById("admin-drawer");
@@ -2191,27 +2195,48 @@ window.refreshAllViews = function() {
 };
 
 // --- WHITE-LABEL BRANDING & SECTIONAL MODULES ---
+window._isUploadingClubCrest = false;
+
 window.applyClubIdentity = function() {
   if (!appState || !appState.clubIdentity) return;
   var id = appState.clubIdentity;
+  var initials = id.badgeInitials || "SAFC";
 
   var crestElem = document.getElementById("header-crest-badge");
   var titleElem = document.getElementById("header-brand-title");
   var subElem = document.getElementById("header-brand-sub");
+  var passCrestElem = document.getElementById("profile-pass-crest-badge");
+  var adminPreviewBox = document.getElementById("admin-crest-preview-box");
 
   if (crestElem) {
     if (id.crestLogoUrl) {
-      crestElem.innerHTML = "<img src='" + id.crestLogoUrl + "' style='width:100%; height:100%; object-fit:cover; border-radius:50%; display:block;' alt='Club Crest' />";
+      crestElem.innerHTML = "<img src=\"" + id.crestLogoUrl + "\" style=\"width:100%; height:100%; object-fit:contain; border-radius:50%; display:block;\" alt=\"Club Crest\" />";
       crestElem.style.padding = "0";
       crestElem.style.overflow = "hidden";
       crestElem.style.background = "#0f172a";
       crestElem.style.border = "2px solid var(--safc-gold, #facc15)";
     } else {
-      crestElem.innerHTML = id.badgeInitials || "SAFC";
+      crestElem.textContent = initials;
       crestElem.style.padding = "";
       crestElem.style.overflow = "";
       crestElem.style.background = "";
       crestElem.style.border = "2px solid var(--safc-gold, #facc15)";
+    }
+  }
+
+  if (passCrestElem) {
+    if (id.crestLogoUrl) {
+      passCrestElem.innerHTML = "<img src=\"" + id.crestLogoUrl + "\" style=\"width:100%; height:100%; object-fit:contain; border-radius:50%; display:block;\" alt=\"Club Crest\" />";
+    } else {
+      passCrestElem.textContent = initials;
+    }
+  }
+
+  if (adminPreviewBox) {
+    if (id.crestLogoUrl) {
+      adminPreviewBox.innerHTML = "<img id=\"admin-crest-preview-img\" src=\"" + id.crestLogoUrl + "\" style=\"width:100%; height:100%; object-fit:contain; display:block;\" alt=\"Crest Preview\" />";
+    } else {
+      adminPreviewBox.innerHTML = "<span style=\"font-weight:900; font-size:12px; color:var(--safc-gold);\">" + initials + "</span>";
     }
   }
 
@@ -2284,16 +2309,15 @@ window.renderAdminModulesManager = function() {
         "<div style='display:flex; align-items:center; gap:12px;'>" +
           "<div id='admin-crest-preview-box' style='width:52px; height:52px; border-radius:50%; border:2px solid var(--safc-gold); background:#0f172a; display:flex; align-items:center; justify-content:center; overflow:hidden; flex-shrink:0;'>" +
             (currentLogo 
-              ? "<img id='admin-crest-preview-img' src='" + currentLogo + "' style='width:100%; height:100%; object-fit:cover;' alt='Crest Preview' />"
-              : "<span style='font-weight:900; font-size:12px; color:var(--safc-gold);'>SAFC</span>") +
+              ? "<img id='admin-crest-preview-img' src=\"" + currentLogo + "\" style='width:100%; height:100%; object-fit:contain; display:block;' alt='Crest Preview' />"
+              : "<span style='font-weight:900; font-size:12px; color:var(--safc-gold);'>" + (id.badgeInitials || "SAFC") + "</span>") +
           "</div>" +
           "<div style='flex:1;'>" +
-            "<input type='file' id='admin-crest-file-input' accept='image/*' style='display:none;' onchange='window.handleClubCrestUpload(event)' />" +
             "<div style='display:flex; gap:6px;'>" +
-              "<button type='button' class='btn btn-outline btn-sm' style='font-size:10px; padding:4px 8px;' onclick='document.getElementById(\"admin-crest-file-input\").click()'>📷 Upload Photo</button>" +
+              "<button type='button' id='btn-upload-club-crest' class='btn btn-outline btn-sm' style='font-size:10px; padding:4px 8px;' onclick='window.triggerClubCrestPicker()'>📷 Upload Photo</button>" +
               (currentLogo ? "<button type='button' class='btn btn-outline btn-sm' style='font-size:10px; padding:4px 8px; color:#ef4444; border-color:#ef4444;' onclick='window.removeClubCrestPhoto()'>Remove</button>" : "") +
             "</div>" +
-            "<span style='font-size:9px; color:#94a3b8; display:block; margin-top:4px;'>PNG, JPG or SVG (Max 2MB). Fits circular crest.</span>" +
+            "<span style='font-size:9px; color:#94a3b8; display:block; margin-top:4px;'>PNG, JPG, WebP or SVG — auto-resized to 300×300px.</span>" +
           "</div>" +
         "</div>" +
       "</div>" +
@@ -2338,26 +2362,166 @@ window.renderAdminModulesManager = function() {
   container.innerHTML = html;
 };
 
-window.handleClubCrestUpload = function(event) {
-  var file = event.target.files && event.target.files[0];
-  if (!file) return;
-  if (file.size > 2 * 1024 * 1024) { alert("Please select a crest image smaller than 2MB."); return; }
-
-  var reader = new FileReader();
-  reader.onload = function(e) {
-    appState.clubIdentity.crestLogoUrl = e.target.result;
-    saveState();
-    window.applyClubIdentity();
-    window.renderAdminModulesManager();
-  };
-  reader.readAsDataURL(file);
+window.triggerClubCrestPicker = function() {
+  var input = document.getElementById("admin-crest-file-input");
+  if (!input) {
+    alert("⚠️ Crest upload input is unavailable. Please reload the app and try again.");
+    return;
+  }
+  input.value = "";
+  input.click();
 };
 
-window.removeClubCrestPhoto = function() {
-  appState.clubIdentity.crestLogoUrl = null;
-  saveState();
-  window.applyClubIdentity();
-  window.renderAdminModulesManager();
+function resizeClubCrestImageFile(file) {
+  return new Promise(function(resolve, reject) {
+    var reader = new FileReader();
+    reader.onerror = function() {
+      reject(new Error("Could not read the selected image file."));
+    };
+    reader.onload = function(e) {
+      var dataUrl = e && e.target ? e.target.result : null;
+      if (!dataUrl) {
+        reject(new Error("Empty image data returned."));
+        return;
+      }
+
+      var img = new Image();
+      img.onerror = function() {
+        reject(new Error("Unsupported or corrupted image format. Please choose a PNG, JPG, WebP, or SVG image."));
+      };
+      img.onload = function() {
+        try {
+          var MAX_DIM = 300;
+          var srcW = img.naturalWidth || img.width || MAX_DIM;
+          var srcH = img.naturalHeight || img.height || MAX_DIM;
+          var targetW = srcW;
+          var targetH = srcH;
+
+          if (targetW > MAX_DIM || targetH > MAX_DIM) {
+            var scale = Math.min(MAX_DIM / targetW, MAX_DIM / targetH);
+            targetW = Math.max(1, Math.round(targetW * scale));
+            targetH = Math.max(1, Math.round(targetH * scale));
+          }
+
+          var canvas = document.createElement("canvas");
+          canvas.width = targetW;
+          canvas.height = targetH;
+          var ctx = canvas.getContext("2d");
+          if (!ctx) {
+            reject(new Error("Canvas rendering context is unavailable."));
+            return;
+          }
+
+          ctx.clearRect(0, 0, targetW, targetH);
+          ctx.drawImage(img, 0, 0, targetW, targetH);
+
+          var outputUrl = "";
+          try {
+            var webpUrl = canvas.toDataURL("image/webp", 0.85);
+            if (webpUrl && webpUrl.indexOf("data:image/webp") === 0) {
+              outputUrl = webpUrl;
+            }
+          } catch (webpErr) {}
+
+          if (!outputUrl) {
+            outputUrl = canvas.toDataURL("image/png");
+          }
+          if (outputUrl.length > 180000) {
+            outputUrl = canvas.toDataURL("image/jpeg", 0.82);
+          }
+          if (!outputUrl || outputUrl === "data:,") {
+            reject(new Error("Failed to encode the resized crest image."));
+            return;
+          }
+
+          resolve(outputUrl);
+        } catch (canvasErr) {
+          reject(canvasErr);
+        }
+      };
+      img.src = dataUrl;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+window.handleClubCrestUpload = async function(event) {
+  var input = (event && event.target) ? event.target : document.getElementById("admin-crest-file-input");
+  var file = input && input.files && input.files[0];
+  if (!file) {
+    if (input) input.value = "";
+    return;
+  }
+
+  if (file.type && file.type.indexOf("image/") !== 0) {
+    if (input) input.value = "";
+    alert("⚠️ Please select a valid image file (PNG, JPG, WebP, or SVG).");
+    return;
+  }
+
+  var uploadBtn = document.getElementById("btn-upload-club-crest");
+  if (uploadBtn) {
+    uploadBtn.disabled = true;
+    uploadBtn.textContent = "Uploading...";
+  }
+
+  window._isUploadingClubCrest = true;
+  try {
+    var compressedDataUrl = await resizeClubCrestImageFile(file);
+
+    if (!appState.clubIdentity) {
+      appState.clubIdentity = {
+        clubName: "Coxhoe Branch",
+        subTitle: "Supporters Club",
+        badgeInitials: "SAFC",
+        crestLogoUrl: null
+      };
+    }
+
+    appState.clubIdentity.crestLogoUrl = compressedDataUrl;
+
+    try {
+      saveLocalCacheOnly();
+    } catch (storageErr) {
+      console.warn("Club crest local cache warning:", storageErr);
+    }
+
+    window.applyClubIdentity();
+    window.renderAdminModulesManager();
+
+    var synced = await window.pushMasterStateToCloud();
+    if (synced === false && sbClient && appState.currentUser) {
+      alert("⚠️ Club crest updated locally, but cloud sync could not complete. Please check your connection and try again.");
+    } else {
+      alert("✓ Club crest uploaded and synced across the app!");
+    }
+  } catch (err) {
+    console.error("Club crest upload failed:", err);
+    alert("⚠️ Failed to process or save club crest: " + (err && err.message ? err.message : err));
+  } finally {
+    window._isUploadingClubCrest = false;
+    if (input) input.value = "";
+    var refreshedBtn = document.getElementById("btn-upload-club-crest");
+    if (refreshedBtn) {
+      refreshedBtn.disabled = false;
+      refreshedBtn.textContent = "📷 Upload Photo";
+    }
+  }
+};
+
+window.removeClubCrestPhoto = async function() {
+  if (!appState.clubIdentity) appState.clubIdentity = {};
+  window._isUploadingClubCrest = true;
+  try {
+    appState.clubIdentity.crestLogoUrl = null;
+    try { saveLocalCacheOnly(); } catch (e) {}
+    window.applyClubIdentity();
+    window.renderAdminModulesManager();
+    await window.pushMasterStateToCloud();
+    alert("✓ Club crest removed.");
+  } finally {
+    window._isUploadingClubCrest = false;
+  }
 };
 
 window.saveClubBranding = function() {
@@ -7744,6 +7908,7 @@ window.resumePendingRegistrationIfVerified = async function() {
 
 // --- BOOTSTRAP ON LOAD ---
 window.onload = function() {
+  window.applyClubIdentity();
   window.renderLoginScreenState();
   window.refreshAllViews();
   window.syncLiveSAFCFixtures();
