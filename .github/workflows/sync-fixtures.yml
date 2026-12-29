@@ -1,4 +1,4 @@
-name: Sync Sunderland AFC Home Fixtures
+name: Sync Sunderland AFC Fixtures (Home & Away)
 
 on:
   schedule:
@@ -20,7 +20,7 @@ jobs:
         with:
           node-version: '20'
 
-      - name: Fetch and normalize Sunderland AFC home fixtures
+      - name: Fetch and normalize Sunderland AFC Home & Away fixtures
         run: node scripts/fetch-fixtures.mjs
 
       - name: Commit and push updated fixtures.json
@@ -32,5 +32,5 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add fixtures.json
-          git commit -m "chore: sync Sunderland AFC home fixtures"
+          git commit -m "chore: sync Sunderland AFC Home & Away fixtures"
           git push

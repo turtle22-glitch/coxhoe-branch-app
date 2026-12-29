@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Fetches upcoming Sunderland AFC home fixtures across all competitions
+ * Fetches upcoming Sunderland AFC Home AND Away fixtures across all competitions
  * (Premier League, FA Cup, EFL Cup, UEFA Europa League) from ESPN's free
  * public soccer schedule API, normalizes opponent/competition names,
  * deduplicates overlapping feeds, and writes a sorted fixtures.json file.
@@ -19,11 +19,7 @@ const SAFC_ESPN_TEAM_ID = '366';
 const THREE_HOURS_MS = 3 * 60 * 60 * 1000;
 const FOURTEEN_DAYS_MS = 14 * 24 * 60 * 60 * 1000;
 
-const ESPN_ENDPOINTS = [
-  {
-    url: `https://site.api.espn.com/apis/site/v2/sports/soccer/all/teams/${SAFC_ESPN_TEAM_ID}/schedule?fixture=true`,
-    fallbackCompetition: null
-  },
+export const ESPN_ENDPOINTS = [
   {
     url: `https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/teams/${SAFC_ESPN_TEAM_ID}/schedule?fixture=true`,
     fallbackCompetition: 'Premier League'
@@ -39,6 +35,10 @@ const ESPN_ENDPOINTS = [
   {
     url: `https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.europa/teams/${SAFC_ESPN_TEAM_ID}/schedule?fixture=true`,
     fallbackCompetition: 'UEFA Europa League'
+  },
+  {
+    url: `https://site.api.espn.com/apis/site/v2/sports/soccer/all/teams/${SAFC_ESPN_TEAM_ID}/schedule?fixture=true`,
+    fallbackCompetition: null
   }
 ];
 
@@ -118,7 +118,6 @@ const OPPONENT_ALIASES = {
 export function normalizeOpponentName(rawName) {
   if (!rawName) return 'TBC';
   let cleaned = String(rawName).trim().replace(/\s+/g, ' ');
-  // Strip common club prefixes and suffixes (FC, AFC, PFC, R.S.C., F.C., A.F.C.)
   cleaned = cleaned
     .replace(/^(?:A\.?F\.?C\.?|F\.?C\.?|P\.?F\.?C\.?|R\.?S\.?C\.?)\s+/i, '')
     .replace(/\s+(?:A\.?F\.?C\.?|F\.?C\.?|P\.?F\.?C\.?)$/i, '')
@@ -142,7 +141,7 @@ export function normalizeCompetitionName(rawComp) {
   return s;
 }
 
-export function formatFixtureEntry({ id, opponent, competition, kickoffIso, venue }) {
+export function formatFixtureEntry({ id, opponent, competition, kickoffIso, venue, isHome, city = '', country = '' }) {
   const dt = new Date(kickoffIso);
   if (Number.isNaN(dt.getTime())) return null;
 
@@ -162,18 +161,25 @@ export function formatFixtureEntry({ id, opponent, competition, kickoffIso, venu
     timeZone: 'Europe/London'
   });
 
+  const normalizedOpp = normalizeOpponentName(opponent);
+  const homeBool = isHome !== false;
+
   return {
     id: String(id),
-    opponent: normalizeOpponentName(opponent),
+    opponent: normalizedOpp,
     competition: normalizeCompetitionName(competition),
+    isHome: homeBool,
+    homeAway: homeBool ? 'home' : 'away',
     kickoffIso: iso,
     dateDisplay,
     timeDisplay,
-    venue: venue || 'Stadium of Light'
+    venue: venue || (homeBool ? 'Stadium of Light' : `${normalizedOpp} Stadium`),
+    city: city || (homeBool ? 'Sunderland' : ''),
+    country: country || (homeBool ? 'UK' : '')
   };
 }
 
-export function parseEspnEventsToHomeFixtures(rawEvents, { nowMs = Date.now(), existingFixtures = [] } = {}) {
+export function parseEspnEventsToFixtures(rawEvents, { nowMs = Date.now(), existingFixtures = [] } = {}) {
   const cutoffMs = nowMs - THREE_HOURS_MS;
   const deduped = [];
 
@@ -193,9 +199,7 @@ export function parseEspnEventsToHomeFixtures(rawEvents, { nowMs = Date.now(), e
     const oppComp = comp.competitors.find((c) => c !== safcComp);
     if (!safcComp || !oppComp) continue;
 
-    // Home matches only
-    if (safcComp.homeAway !== 'home') continue;
-
+    const isHome = safcComp.homeAway === 'home';
     const rawOpp = oppComp.team?.displayName || oppComp.team?.shortDisplayName || oppComp.team?.name || 'TBC';
     const rawLeague =
       ev._fallbackCompetition ||
@@ -204,18 +208,27 @@ export function parseEspnEventsToHomeFixtures(rawEvents, { nowMs = Date.now(), e
       comp.notes?.[0]?.headline ||
       'Premier League';
 
-    const venueName = comp.venue?.fullName || 'Stadium of Light';
+    const venueObj = comp.venue || {};
+    const venueName = venueObj.fullName || (isHome ? 'Stadium of Light' : `${normalizeOpponentName(rawOpp)} Stadium`);
+    const cityName = venueObj.address?.city || (isHome ? 'Sunderland' : '');
+    const countryName = venueObj.address?.country || (isHome ? 'UK' : '');
+
     const candidate = formatFixtureEntry({
-      id: `H-ESPN-${ev.id}`,
+      id: `${isHome ? 'H' : 'A'}-ESPN-${ev.id}`,
       opponent: rawOpp,
       competition: rawLeague,
       kickoffIso: ev.date,
-      venue: venueName
+      venue: venueName,
+      isHome,
+      city: cityName,
+      country: countryName
     });
     if (!candidate) continue;
 
-    // Preserve stable existing ID from previous fixtures.json if matched
+    // Preserve stable existing ID from previous fixtures.json if matched (same Home/Away + Opponent + Comp or ±14d)
     const prevMatch = existingFixtures.find((ef) => {
+      const efHome = ef.isHome !== undefined ? Boolean(ef.isHome) : (ef.homeAway ? ef.homeAway === 'home' : true);
+      if (efHome !== candidate.isHome) return false;
       const sameOpp = normalizeOpponentName(ef.opponent).toLowerCase() === candidate.opponent.toLowerCase();
       if (!sameOpp) return false;
       const sameComp = normalizeCompetitionName(ef.competition) === candidate.competition;
@@ -227,8 +240,9 @@ export function parseEspnEventsToHomeFixtures(rawEvents, { nowMs = Date.now(), e
       candidate.id = String(prevMatch.id);
     }
 
-    // Deduplicate across overlapping ESPN endpoints (e.g. /all + /eng.1 + /eng.fa)
+    // Deduplicate across overlapping ESPN endpoints (e.g. /eng.1 + /eng.fa + /all)
     const dupIdx = deduped.findIndex((item) => {
+      if (item.isHome !== candidate.isHome) return false;
       const sameOpp = item.opponent.toLowerCase() === candidate.opponent.toLowerCase();
       if (!sameOpp) return false;
       const sameComp = item.competition === candidate.competition;
@@ -238,7 +252,6 @@ export function parseEspnEventsToHomeFixtures(rawEvents, { nowMs = Date.now(), e
     });
 
     if (dupIdx !== -1) {
-      // Prefer more specific competition label if one came from /all fallback
       if (deduped[dupIdx].competition === 'Premier League' && candidate.competition !== 'Premier League' && ev._fallbackCompetition) {
         deduped[dupIdx] = candidate;
       }
@@ -251,6 +264,11 @@ export function parseEspnEventsToHomeFixtures(rawEvents, { nowMs = Date.now(), e
   return deduped;
 }
 
+// Backwards-compatible alias for home-only callers
+export function parseEspnEventsToHomeFixtures(rawEvents, opts = {}) {
+  return parseEspnEventsToFixtures(rawEvents, opts).filter((f) => f.isHome);
+}
+
 async function fetchJsonWithTimeout(url, timeoutMs = 15000) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -258,7 +276,7 @@ async function fetchJsonWithTimeout(url, timeoutMs = 15000) {
     const res = await fetch(url, {
       signal: controller.signal,
       headers: {
-        'User-Agent': 'coxhoe-branch-app-fixture-sync/1.0',
+        'User-Agent': 'coxhoe-branch-app-fixture-sync/2.0',
         Accept: 'application/json'
       }
     });
@@ -307,19 +325,21 @@ async function main() {
     process.exit(0);
   }
 
-  const upcomingHomeFixtures = parseEspnEventsToHomeFixtures(rawEvents, {
+  const upcomingFixtures = parseEspnEventsToFixtures(rawEvents, {
     nowMs: Date.now(),
     existingFixtures
   });
 
-  if (upcomingHomeFixtures.length === 0 && existingFixtures.length > 0) {
-    console.warn('ESPN returned 0 upcoming home fixtures; keeping existing fixtures.json intact to prevent accidental wipe.');
+  if (upcomingFixtures.length === 0 && existingFixtures.length > 0) {
+    console.warn('ESPN returned 0 upcoming fixtures; keeping existing fixtures.json intact to prevent accidental wipe.');
     process.exit(0);
   }
 
-  const jsonOutput = JSON.stringify(upcomingHomeFixtures, null, 2) + '\n';
+  const jsonOutput = JSON.stringify(upcomingFixtures, null, 2) + '\n';
   fs.writeFileSync(OUTPUT_PATH, jsonOutput, 'utf8');
-  console.log(`Wrote ${upcomingHomeFixtures.length} upcoming Sunderland AFC home fixtures to fixtures.json`);
+  const homeCount = upcomingFixtures.filter((f) => f.isHome).length;
+  const awayCount = upcomingFixtures.length - homeCount;
+  console.log(`Wrote ${upcomingFixtures.length} upcoming Sunderland AFC fixtures (${homeCount} Home, ${awayCount} Away) to fixtures.json`);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {

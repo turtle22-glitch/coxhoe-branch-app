@@ -1,0 +1,1167 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import vm from "node:vm";
+import { fileURLToPath } from "node:url";
+
+import {
+  normalizeOpponentName,
+  parseEspnEventsToFixtures
+} from "../scripts/fetch-fixtures.mjs";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ROOT_DIR = path.resolve(__dirname, "..");
+
+const INDEX_HTML = fs.readFileSync(path.join(ROOT_DIR, "index.html"), "utf8");
+const APP_JS = fs.readFileSync(path.join(ROOT_DIR, "app.js"), "utf8");
+const SW_JS = fs.readFileSync(path.join(ROOT_DIR, "sw.js"), "utf8");
+const AGENTS_MD = fs.readFileSync(path.join(ROOT_DIR, "AGENTS.md"), "utf8");
+const FIXTURES_JSON = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, "fixtures.json"), "utf8"));
+
+/**
+ * Lightweight deterministic browser + DOM + Supabase mock harness that loads
+ * the real index.html elements and runs the real app.js without touching live
+ * network services or Supabase tables.
+ */
+function createAppTestHarness(options = {}) {
+  const alerts = [];
+  const confirms = [];
+  const pushCalls = [];
+  const supabaseWrites = [];
+  const consoleErrors = [];
+  const uncaughtErrors = [];
+  let forcePushError = options.forcePushError || null;
+
+  class MockClassList {
+    constructor(el) {
+      this._el = el;
+      this._set = new Set();
+    }
+    _syncFromString(str) {
+      this._set = new Set(String(str || "").split(/\s+/).filter(Boolean));
+    }
+    add(...cls) { cls.forEach((c) => c && this._set.add(c)); }
+    remove(...cls) { cls.forEach((c) => this._set.delete(c)); }
+    contains(c) { return this._set.has(c); }
+    toggle(c, force) {
+      if (force === undefined) {
+        if (this._set.has(c)) { this._set.delete(c); return false; }
+        this._set.add(c); return true;
+      }
+      if (force) this._set.add(c); else this._set.delete(c);
+      return !!force;
+    }
+  }
+
+  const elementsById = new Map();
+
+  class MockElement {
+    constructor(tagName = "div", id = "") {
+      this.tagName = String(tagName).toUpperCase();
+      this.id = id;
+      this.value = "";
+      this.textContent = "";
+      this._innerHTML = "";
+      this.style = { display: "", cssText: "", width: "", background: "", color: "" };
+      this.disabled = false;
+      this.checked = false;
+      this.selected = false;
+      this.src = "";
+      this.files = [];
+      this.children = [];
+      this.parentNode = null;
+      this.attributes = {};
+      this.dataset = {};
+      this.listeners = {};
+      this.classList = new MockClassList(this);
+      this._className = "";
+      this.scrollTop = 0;
+      this.scrollHeight = 100;
+      this.width = 0;
+      this.height = 0;
+    }
+    get className() { return this._className; }
+    set className(val) {
+      this._className = String(val || "");
+      this.classList._syncFromString(this._className);
+    }
+    get options() {
+      const opts = [];
+      const walk = (nodes) => {
+        for (const n of nodes) {
+          if (n.tagName === "OPTION") opts.push(n);
+          if (n.children && n.children.length) walk(n.children);
+        }
+      };
+      walk(this.children);
+      return opts;
+    }
+    setAttribute(name, val) {
+      this.attributes[name] = String(val);
+      if (name === "id") {
+        this.id = String(val);
+        elementsById.set(this.id, this);
+      } else if (name === "class") {
+        this.className = String(val);
+      } else if (name === "value") {
+        this.value = String(val);
+      } else if (name === "disabled") {
+        this.disabled = true;
+      } else if (name === "checked") {
+        this.checked = true;
+      }
+    }
+    removeAttribute(name) {
+      delete this.attributes[name];
+      if (name === "disabled") this.disabled = false;
+      if (name === "checked") this.checked = false;
+    }
+    getAttribute(name) {
+      if (name === "value" && this.value !== undefined) return this.value;
+      return Object.prototype.hasOwnProperty.call(this.attributes, name) ? this.attributes[name] : null;
+    }
+    appendChild(child) {
+      if (!child) return child;
+      child.parentNode = this;
+      this.children.push(child);
+      if (child.id) elementsById.set(child.id, child);
+      if (this.tagName === "SELECT" && child.tagName === "OPTION") {
+        if (child.selected || this.value === "") this.value = child.value;
+      }
+      if (this.tagName === "SELECT" && child.tagName === "OPTGROUP") {
+        const firstOpt = child.children.find((c) => c.tagName === "OPTION" && c.selected) || child.children.find((c) => c.tagName === "OPTION");
+        if (firstOpt && (firstOpt.selected || this.value === "")) this.value = firstOpt.value;
+      }
+      return child;
+    }
+    insertBefore(newNode, refNode) {
+      newNode.parentNode = this;
+      const idx = this.children.indexOf(refNode);
+      if (idx >= 0) this.children.splice(idx, 0, newNode);
+      else this.children.push(newNode);
+      if (newNode.id) elementsById.set(newNode.id, newNode);
+      return newNode;
+    }
+    remove() {
+      if (this.parentNode) {
+        const i = this.parentNode.children.indexOf(this);
+        if (i >= 0) this.parentNode.children.splice(i, 1);
+      }
+    }
+    addEventListener(evt, fn) {
+      if (!this.listeners[evt]) this.listeners[evt] = [];
+      this.listeners[evt].push(fn);
+    }
+    dispatchEvent(evt) {
+      const list = this.listeners[evt.type] || [];
+      list.forEach((fn) => fn(evt));
+    }
+    click() {
+      this._clicked = (this._clicked || 0) + 1;
+      if (typeof this.onclick === "function") this.onclick();
+    }
+    focus() {}
+    closest() { return null; }
+    insertAdjacentHTML(_pos, html) {
+      this.innerHTML = this._innerHTML + String(html || "");
+    }
+    get innerHTML() { return this._innerHTML; }
+    set innerHTML(html) {
+      this._innerHTML = String(html || "");
+      this.children = [];
+      // Parse dynamic <input ...> elements so tests can interact with rendered checkboxes/inputs
+      const inputRe = /<input\b([^>]*)\/?>/gi;
+      let m;
+      while ((m = inputRe.exec(this._innerHTML)) !== null) {
+        const attrsStr = m[1];
+        const inp = new MockElement("input");
+        const attrRe = /([a-zA-Z0-9_-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
+        let am;
+        while ((am = attrRe.exec(attrsStr)) !== null) {
+          inp.setAttribute(am[1], am[2] !== undefined ? am[2] : am[3]);
+        }
+        if (/\bchecked\b/i.test(attrsStr)) inp.checked = true;
+        if (/\bdisabled\b/i.test(attrsStr)) inp.disabled = true;
+        inp.parentNode = this;
+        this.children.push(inp);
+        if (inp.id) elementsById.set(inp.id, inp);
+      }
+      // Also capture <select id='...'> rendered dynamically
+      const selRe = /<select\b([^>]*)>/gi;
+      while ((m = selRe.exec(this._innerHTML)) !== null) {
+        const attrsStr = m[1];
+        const sel = new MockElement("select");
+        const attrRe = /([a-zA-Z0-9_-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
+        let am;
+        while ((am = attrRe.exec(attrsStr)) !== null) {
+          sel.setAttribute(am[1], am[2] !== undefined ? am[2] : am[3]);
+        }
+        sel.parentNode = this;
+        this.children.push(sel);
+        if (sel.id) elementsById.set(sel.id, sel);
+      }
+    }
+    getContext(type) {
+      if (this.tagName === "CANVAS" && type === "2d") {
+        const self = this;
+        return {
+          clearRect() {},
+          drawImage(img, x, y, w, h) {
+            self._lastDraw = { img, x, y, w, h };
+          }
+        };
+      }
+      return null;
+    }
+    toDataURL(mime) {
+      if (mime === "image/webp") return "data:image/webp;base64,UklGRkAAAABXRUJQVlA4WAoAAAAQAAAADwAADwAAQUxQSAwAAAARBxAR/Q9ERP8DAABWUDggGAAAABQBAJ0BKgEAAQAAAP4AAA3AAP7mtQAAAA==";
+      return "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    }
+  }
+
+  // Pre-seed every element with an id from index.html
+  const tagWithIdRe = /<([a-zA-Z0-9]+)\b([^>]*\bid=["']([^"']+)["'][^>]*)>/gi;
+  let match;
+  while ((match = tagWithIdRe.exec(INDEX_HTML)) !== null) {
+    const tag = match[1];
+    const attrsStr = match[2];
+    const id = match[3];
+    const el = new MockElement(tag, id);
+    const attrRe = /([a-zA-Z0-9_-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
+    let am;
+    while ((am = attrRe.exec(attrsStr)) !== null) {
+      el.setAttribute(am[1], am[2] !== undefined ? am[2] : am[3]);
+    }
+    elementsById.set(id, el);
+  }
+
+  // Ensure common view classes exist on seeded sections
+  for (const [id, el] of elementsById.entries()) {
+    if (id.startsWith("view-") && !el.classList.contains("tab-view")) {
+      el.classList.add("tab-view");
+    }
+  }
+
+  const storageMap = new Map();
+  const localStorageMock = {
+    getItem(k) { return storageMap.has(k) ? storageMap.get(k) : null; },
+    setItem(k, v) { storageMap.set(k, String(v)); },
+    removeItem(k) { storageMap.delete(k); },
+    clear() { storageMap.clear(); }
+  };
+
+  const sessionMap = new Map();
+  const sessionStorageMock = {
+    getItem(k) { return sessionMap.has(k) ? sessionMap.get(k) : null; },
+    setItem(k, v) { sessionMap.set(k, String(v)); },
+    removeItem(k) { sessionMap.delete(k); },
+    clear() { sessionMap.clear(); }
+  };
+
+  // Recursive querySelectorAll over elementsById & their dynamic children
+  function collectAllElements() {
+    const seen = new Set();
+    const all = [];
+    const visit = (el) => {
+      if (!el || seen.has(el)) return;
+      seen.add(el);
+      all.push(el);
+      if (el.children) el.children.forEach(visit);
+    };
+    for (const el of elementsById.values()) visit(el);
+    return all;
+  }
+
+  const docEl = new MockElement("html", "__html");
+  docEl.style.setProperty = () => {};
+
+  const docMock = {
+    body: new MockElement("body", "__body"),
+    documentElement: docEl,
+    getElementById(id) {
+      return elementsById.get(id) || null;
+    },
+    createElement(tag) {
+      return new MockElement(tag);
+    },
+    querySelectorAll(selector) {
+      const all = collectAllElements();
+      if (selector === ".away-party-member-cb") {
+        return all.filter((e) => e.classList.contains("away-party-member-cb"));
+      }
+      if (selector === ".away-party-member-cb:checked") {
+        return all.filter((e) => e.classList.contains("away-party-member-cb") && e.checked);
+      }
+      if (selector === ".tab-view") {
+        return all.filter((e) => e.classList.contains("tab-view"));
+      }
+      if (selector === ".nav-btn") {
+        return all.filter((e) => e.classList.contains("nav-btn"));
+      }
+      if (selector === ".admin-pane") {
+        return all.filter((e) => e.classList.contains("admin-pane"));
+      }
+      if (selector === ".admin-subtab") {
+        return all.filter((e) => e.classList.contains("admin-subtab"));
+      }
+      if (selector.startsWith(".")) {
+        const cls = selector.slice(1);
+        return all.filter((e) => e.classList.contains(cls));
+      }
+      return [];
+    },
+    querySelector(selector) {
+      return this.querySelectorAll(selector)[0] || null;
+    },
+    addEventListener(evt, fn) {
+      if (!docMock._listeners[evt]) docMock._listeners[evt] = [];
+      docMock._listeners[evt].push(fn);
+    },
+    _listeners: {}
+  };
+
+  function makeQueryChain(tableName) {
+    const chain = {
+      select() { return chain; },
+      eq() { return chain; },
+      order() { return chain; },
+      limit() { return chain; },
+      single() { return Promise.resolve({ data: null, error: null }); },
+      maybeSingle() { return Promise.resolve({ data: null, error: null }); },
+      upsert(rows) {
+        supabaseWrites.push({ table: tableName, op: "upsert", rows });
+        return Promise.resolve({ data: rows, error: null });
+      },
+      insert(rows) {
+        supabaseWrites.push({ table: tableName, op: "insert", rows });
+        return Promise.resolve({ data: rows, error: null });
+      },
+      update(payload) {
+        supabaseWrites.push({ table: tableName, op: "update", payload });
+        return chain;
+      },
+      delete() {
+        supabaseWrites.push({ table: tableName, op: "delete" });
+        return chain;
+      },
+      then(resolve) {
+        return Promise.resolve({ data: [], error: null }).then(resolve);
+      }
+    };
+    return chain;
+  }
+
+  const supabaseClientMock = {
+    from(table) { return makeQueryChain(table); },
+    functions: {
+      async invoke(fnName, opts) {
+        pushCalls.push({ fnName, body: opts && opts.body ? opts.body : null });
+        if (forcePushError) {
+          return { data: null, error: { message: forcePushError } };
+        }
+        return { data: { ok: true }, error: null };
+      }
+    },
+    auth: {
+      async signUp({ email }) {
+        return { data: { user: { id: "sb-user-" + Date.now(), email } }, error: null };
+      },
+      async signInWithPassword({ email }) {
+        return { data: { user: { id: "sb-user-login", email } }, error: null };
+      },
+      async signOut() { return { error: null }; },
+      async getSession() { return { data: { session: null }, error: null }; }
+    },
+    channel() {
+      const ch = { on() { return ch; }, subscribe() { return ch; } };
+      return ch;
+    }
+  };
+
+  class MockFileReader {
+    readAsDataURL(file) {
+      this.result = (file && file._mockDataUrl) || "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+      if (typeof this.onload === "function") {
+        this.onload({ target: { result: this.result } });
+      }
+    }
+  }
+
+  class MockImage {
+    constructor() {
+      this.naturalWidth = 800;
+      this.naturalHeight = 400;
+      this.width = 800;
+      this.height = 400;
+    }
+    set src(val) {
+      this._src = val;
+      if (typeof this.onload === "function") {
+        this.onload();
+      }
+    }
+    get src() { return this._src; }
+  }
+
+  const sandbox = {
+    console: {
+      log() {},
+      warn() {},
+      error(...args) { consoleErrors.push(args); }
+    },
+    document: docMock,
+    localStorage: localStorageMock,
+    sessionStorage: sessionStorageMock,
+    navigator: {
+      userAgent: "Mozilla/5.0 (Node Test Harness)",
+      onLine: true,
+      clipboard: { writeText: async () => {} },
+      serviceWorker: {
+        addEventListener() {},
+        getRegistration: async () => null,
+        ready: Promise.resolve({ pushManager: { getSubscription: async () => null } })
+      }
+    },
+    addEventListener(evt, fn) {
+      if (!sandbox._listeners[evt]) sandbox._listeners[evt] = [];
+      sandbox._listeners[evt].push(fn);
+    },
+    removeEventListener() {},
+    _listeners: {},
+    location: { href: "https://coxhoe.test/", search: "", hash: "", reload() { sandbox._reloaded = true; } },
+    alert(msg) { alerts.push(String(msg)); },
+    confirm(msg) { confirms.push(String(msg)); return true; },
+    prompt() { return "1234"; },
+    setTimeout(fn) { return 1; },
+    clearTimeout() {},
+    setInterval() { return 1; },
+    clearInterval() {},
+    URL: { createObjectURL() { return "blob:mock"; }, revokeObjectURL() {} },
+    Blob: class MockBlob { constructor(parts, opts) { this.parts = parts; this.opts = opts; } },
+    FileReader: MockFileReader,
+    Image: MockImage,
+    Notification: { permission: "default", requestPermission: async () => "granted" },
+    supabase: { createClient: () => supabaseClientMock },
+    fetch: async (url) => {
+      if (String(url).includes("fixtures.json")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => FIXTURES_JSON
+        };
+      }
+      return { ok: true, status: 200, json: async () => ({}) };
+    },
+    Date,
+    Math,
+    JSON,
+    Array,
+    Object,
+    String,
+    Number,
+    Boolean,
+    RegExp,
+    Error,
+    Promise,
+    Set,
+    Map,
+    Uint8Array,
+    parseInt,
+    parseFloat,
+    isNaN,
+    encodeURIComponent,
+    decodeURIComponent,
+    atob: (s) => Buffer.from(s, "base64").toString("binary"),
+    btoa: (s) => Buffer.from(s, "binary").toString("base64")
+  };
+  sandbox.window = sandbox;
+  sandbox.self = sandbox;
+  sandbox.globalThis = sandbox;
+
+  const ctx = vm.createContext(sandbox);
+  try {
+    vm.runInContext(APP_JS, ctx, { filename: "app.js" });
+  } catch (e) {
+    uncaughtErrors.push(e);
+  }
+
+  // Expose appState & key internals for white-box assertions
+  const getState = () => vm.runInContext("appState", ctx);
+  const setForcePushError = (err) => { forcePushError = err; };
+
+  // Seed deterministic test members & approved family link (no live Supabase DB touched)
+  if (uncaughtErrors.length === 0) {
+    const st = getState();
+    st.users = [
+      {
+        name: "Graham (Secretary)",
+        memberNo: "ADMIN-01",
+        email: "admin@coxhoe.test",
+        role: "admin",
+        category: "Adult",
+        dob: "1978-04-12",
+        balance: 100.00,
+        membershipStatus: "active",
+        membershipSeason: "2026/27",
+        validUntil: "2027-07-31",
+        safeguardingStatus: "approved"
+      },
+      {
+        name: "Gary Miller",
+        memberNo: "SAFC-101",
+        email: "gary@coxhoe.test",
+        role: "member",
+        category: "Adult",
+        dob: "1985-06-15",
+        balance: 100.00,
+        membershipStatus: "active",
+        membershipSeason: "2026/27",
+        validUntil: "2027-07-31",
+        safeguardingStatus: "approved"
+      },
+      {
+        name: "Phoebe Miller",
+        memberNo: "SAFC-102",
+        email: "phoebe@coxhoe.test",
+        role: "member",
+        category: "Child",
+        dob: "2015-03-20",
+        balance: 0.00,
+        membershipStatus: "active",
+        membershipSeason: "2026/27",
+        validUntil: "2027-07-31",
+        safeguardingStatus: "approved",
+        linkedGuardian: "Gary Miller"
+      },
+      {
+        name: "Dave Smith",
+        memberNo: "SAFC-103",
+        email: "dave@coxhoe.test",
+        role: "member",
+        category: "Adult",
+        dob: "1990-11-02",
+        balance: 80.00,
+        membershipStatus: "active",
+        membershipSeason: "2026/27",
+        validUntil: "2027-07-31",
+        safeguardingStatus: "approved"
+      }
+    ];
+    st.friendsAndFamily = [
+      { id: 1, owner: "Gary Miller", targetName: "Phoebe Miller", relation: "Child", type: "Child", status: "approved" },
+      { id: 2, owner: "Phoebe Miller", targetName: "Gary Miller", relation: "Parent", type: "Adult", status: "approved" }
+    ];
+  }
+
+  return {
+    window: sandbox,
+    document: docMock,
+    ctx,
+    getState,
+    alerts,
+    confirms,
+    pushCalls,
+    supabaseWrites,
+    consoleErrors,
+    uncaughtErrors,
+    setForcePushError
+  };
+}
+
+// =========================================================================
+// TEST 1: APP LOAD, ZERO UNCAUGHT JS ERRORS, SW CACHE BUMP & AGENTS.MD
+// =========================================================================
+test("1. App loads with zero uncaught JS errors, sw.js is v26, and AGENTS.md contains all non-negotiable rules", () => {
+  const h = createAppTestHarness();
+  assert.equal(h.uncaughtErrors.length, 0, "Expected zero uncaught JS errors on app load: " + (h.uncaughtErrors[0] && h.uncaughtErrors[0].stack));
+  assert.ok(h.getState(), "appState should be initialized");
+  assert.match(SW_JS, /CACHE_VERSION\s*=\s*['"]coxhoe-safc-v26['"]/, "sw.js must be bumped to coxhoe-safc-v26");
+  assert.match(AGENTS_MD, /SAFC-/, "AGENTS.md must document U18 invite codes");
+  assert.match(AGENTS_MD, /manualBusOverride|Manual Admin Bus Reassignment/i, "AGENTS.md must document manual bus reassignment");
+  assert.match(AGENTS_MD, /npm test/, "AGENTS.md must enforce mandatory npm test");
+});
+
+// =========================================================================
+// TEST 2: U18 SAFEGUARDING (INVITE CODE, GDPR REGISTRATION, LOCK & UNLOCK)
+// =========================================================================
+test("2. U18 Safeguarding: parent invite code generator, GDPR validation, holding screen lock, and admin unlock", async () => {
+  const h = createAppTestHarness();
+  const state = h.getState();
+
+  // Verify index.html has GDPR-compliant invite code input with no autofill
+  assert.match(INDEX_HTML, /id="reg-guardian-code"[^>]*autocomplete="off"/i, "reg-guardian-code must have autocomplete=off");
+  assert.match(INDEX_HTML, /id="u18-holding-screen"/, "u18-holding-screen overlay must exist in index.html");
+
+  // Log in as Adult parent (Gary Miller)
+  const parent = state.users.find((u) => u.name === "Gary Miller");
+  assert.ok(parent, "Seed adult member Gary Miller must exist");
+  h.window.setUserSession(parent.name, "member");
+
+  // Generate child invite code
+  await h.window.generateChildInviteCode();
+  assert.equal(state.childInviteCodes.length, 1, "Should create 1 child invite code");
+  const codeObj = state.childInviteCodes[0];
+  assert.match(codeObj.code, /^SAFC-[A-HJ-NP-Z2-9]{4}$/, "Code must match SAFC-XXXX without O, 0, I, 1");
+  assert.equal(codeObj.parentName, "Gary Miller");
+  assert.equal(codeObj.usedBy, null);
+
+  // Under-18 user should NOT be allowed to generate a child invite code
+  const junior = state.users.find((u) => u.name === "Phoebe Miller");
+  h.window.setUserSession(junior.name, "member");
+  h.alerts.length = 0;
+  await h.window.generateChildInviteCode();
+  assert.equal(state.childInviteCodes.length, 1, "Junior must not generate a child invite code");
+  assert.ok(h.alerts.some((a) => /adult/i.test(a)), "Junior should receive adult-only alert");
+
+  // Test U18 registration with INVALID code -> blocked
+  h.window.handleLogout();
+  const setVal = (id, v) => { const el = h.document.getElementById(id); if (el) el.value = v; };
+  setVal("reg-first-name", "Tommy");
+  setVal("reg-last-name", "Junior");
+  setVal("reg-password", "SecretPass123!");
+  setVal("reg-password-confirm", "SecretPass123!");
+  setVal("reg-email", "tommy.junior@example.com");
+  setVal("reg-dob", "2014-05-10");
+  setVal("reg-phone", "07123456789");
+  setVal("reg-emergency-name", "Gary Miller");
+  setVal("reg-emergency-phone", "07987654321");
+  setVal("reg-guardian-code", "SAFC-ZZZZ");
+
+  // Mark email verification state as verified in sandbox
+  h.window._pendingEmailVerification = { email: "tommy.junior@example.com", verified: true };
+  h.alerts.length = 0;
+  await h.window.handleMemberRegistration();
+  assert.ok(h.alerts.some((a) => /invalid|used/i.test(a)), "Invalid invite code must alert and stop registration. Alerts: " + h.alerts.join(" | "));
+  assert.equal(state.users.some((u) => u.name === "Tommy Junior"), false, "Tommy Junior must not be created with invalid code");
+
+  // Now register with the VALID invite code
+  setVal("reg-guardian-code", codeObj.code);
+  h.alerts.length = 0;
+  await h.window.handleMemberRegistration();
+
+  const newChild = state.users.find((u) => u.name === "Tommy Junior");
+  assert.ok(newChild, "Tommy Junior must be created with valid invite code");
+  assert.equal(newChild.safeguardingStatus, "pending", "New U18 account must start with safeguardingStatus = pending");
+  assert.equal(newChild.linkedGuardian, "Gary Miller");
+  assert.equal(codeObj.usedBy, "Tommy Junior", "Invite code must be marked usedBy child");
+
+  const pendingReq = state.pendingLinkRequests.find((r) => r.targetName === "Tommy Junior");
+  assert.ok(pendingReq, "Pending U18 Safeguarding request must be added");
+  assert.equal(pendingReq.requester, "Gary Miller");
+  assert.equal(pendingReq.type, "U18 Safeguarding");
+
+  // Holding screen MUST lock Tommy Junior out of app tabs
+  h.window.setUserSession(newChild.name, "member");
+  const isLocked = h.window.enforceU18HoldingScreen();
+  assert.equal(isLocked, true, "enforceU18HoldingScreen must return true for pending U18");
+  assert.equal(h.document.getElementById("u18-holding-screen").style.display, "flex");
+  assert.equal(h.document.getElementById("u18-holding-guardian-name").textContent, "Gary Miller");
+
+  // Admin approves the safeguarding link -> unlocks Tommy Junior & sends push
+  const admin = state.users.find((u) => u.role === "admin");
+  h.window.setUserSession(admin.name, "admin");
+  h.pushCalls.length = 0;
+  await h.window.adminApproveLink(pendingReq.id);
+  assert.equal(newChild.safeguardingStatus, "approved", "Admin approval must unlock safeguardingStatus to approved");
+  assert.ok(h.pushCalls.some((p) => p.body.targetMemberName === "Gary Miller"), "Push sent to parent");
+  assert.ok(h.pushCalls.some((p) => p.body.targetMemberName === "Tommy Junior"), "Push sent to unlocked child");
+
+  // Verify holding screen hides for approved U18
+  h.window.setUserSession(newChild.name, "member");
+  assert.equal(h.window.enforceU18HoldingScreen(), false, "Approved U18 must not be locked");
+  assert.equal(h.document.getElementById("u18-holding-screen").style.display, "none");
+});
+
+// =========================================================================
+// TEST 3: CLUB CREST UPLOAD (CANVAS RESIZE, DOM PREVIEW UPDATE & SYNC)
+// =========================================================================
+test("3. Club Crest Upload: resets input, resizes via 300x300 canvas, updates all DOM crests, and syncs to Supabase", async () => {
+  const h = createAppTestHarness();
+  const state = h.getState();
+  const admin = state.users.find((u) => u.role === "admin");
+  h.window.setUserSession(admin.name, "admin");
+
+  const fileInput = h.document.getElementById("admin-crest-file-input");
+  assert.ok(fileInput, "admin-crest-file-input must exist in index.html");
+  fileInput.value = "C:\\fakepath\\crest.png";
+  h.window.triggerClubCrestPicker();
+  assert.equal(fileInput.value, "", "triggerClubCrestPicker must reset input value so re-selecting same file works");
+
+  h.supabaseWrites.length = 0;
+  h.alerts.length = 0;
+  const fakeFile = { name: "club-crest.png", type: "image/png", size: 51200 };
+  await h.window.handleClubCrestUpload({ target: { files: [fakeFile], value: "club-crest.png" } });
+
+  const savedCrest = state.clubIdentity.crestLogoUrl || state.clubIdentity.logoUrl;
+  assert.ok(savedCrest, "clubIdentity.crestLogoUrl must be set");
+  assert.match(savedCrest, /^data:image\/(webp|png);base64,/, "Crest must be stored as compressed WebP or PNG data URL");
+
+  // Verify all crest <img> elements were updated immediately
+  for (const imgId of ["header-club-crest", "login-club-crest", "pass-club-crest"]) {
+    const imgEl = h.document.getElementById(imgId);
+    if (imgEl) {
+      assert.equal(imgEl.src, savedCrest, `${imgId} must update immediately`);
+    }
+  }
+  assert.ok(h.supabaseWrites.some((w) => w.table === "club_state"), "Club crest must sync to Supabase club_state");
+});
+
+// =========================================================================
+// TEST 4: AUTOMATED FIXTURES (HOME + AWAY, FA CUP MIDDLESBROUGH, DEDUP, 3H HIDE)
+// =========================================================================
+test("4. Fixtures: Home & Away across all competitions, FA Cup vs Middlesbrough present, normalized/deduplicated, past >3h hidden", async () => {
+  // Validate fixtures.json directly
+  const fixtureList = Array.isArray(FIXTURES_JSON) ? FIXTURES_JSON : (FIXTURES_JSON.fixtures || []);
+  assert.ok(Array.isArray(fixtureList) && fixtureList.length >= 10, "fixtures.json must contain upcoming fixtures");
+  const homeFixtures = fixtureList.filter((f) => f.isHome === true || f.homeAway === "home");
+  const awayFixtures = fixtureList.filter((f) => f.isHome === false || f.homeAway === "away");
+  assert.ok(homeFixtures.length > 0, "fixtures.json must include Home fixtures");
+  assert.ok(awayFixtures.length > 0, "fixtures.json must include Away fixtures");
+
+  const faCupBoro = homeFixtures.find((f) => f.opponent === "Middlesbrough" && /FA Cup/i.test(f.competition));
+  assert.ok(faCupBoro, "fixtures.json must include FA Cup Home match vs Middlesbrough");
+
+  // No duplicates by (homeAway + normalized opponent + kickoff date)
+  const seenKeys = new Set();
+  for (const f of fixtureList) {
+    const k = `${f.homeAway}|${f.opponent.toLowerCase()}|${f.competition.toLowerCase()}|${String(f.kickoffIso).slice(0, 10)}`;
+    assert.equal(seenKeys.has(k), false, `Duplicate fixture detected in fixtures.json: ${k}`);
+    seenKeys.add(k);
+  }
+
+  // Validate fetch-fixtures.mjs parser & normalization
+  assert.equal(normalizeOpponentName("Tottenham Hotspur FC"), "Tottenham");
+  assert.equal(normalizeOpponentName("Spurs"), "Tottenham");
+  assert.equal(normalizeOpponentName("C Palace"), "Crystal Palace");
+  assert.equal(normalizeOpponentName("Manchester City"), "Man City");
+  assert.equal(normalizeOpponentName("Manchester United AFC"), "Man Utd");
+
+  const parsed = parseEspnEventsToFixtures([
+    {
+      id: "e1",
+      date: "2027-01-09T12:15Z",
+      competitions: [{
+        venue: { fullName: "Stadium of Light" },
+        competitors: [
+          { homeAway: "home", team: { id: "366", displayName: "Sunderland AFC" } },
+          { homeAway: "away", team: { id: "369", displayName: "Middlesbrough FC" } }
+        ]
+      }]
+    },
+    {
+      id: "e2",
+      date: "2027-01-24T14:00Z",
+      competitions: [{
+        venue: { fullName: "Tottenham Hotspur Stadium" },
+        competitors: [
+          { homeAway: "home", team: { id: "367", displayName: "Tottenham Hotspur" } },
+          { homeAway: "away", team: { id: "366", displayName: "Sunderland" } }
+        ]
+      }]
+    }
+  ], "FA Cup", new Date("2026-12-29T12:00:00Z"));
+  assert.equal(parsed.length, 2, "Parser must keep both Home and Away fixtures");
+  assert.equal(parsed[0].isHome, true);
+  assert.equal(parsed[0].opponent, "Middlesbrough");
+  assert.equal(parsed[1].isHome, false);
+  assert.equal(parsed[1].opponent, "Tottenham");
+
+  // Validate app.js deduplication (preserving bookings) & 3-hour past hiding for BOTH Home & Away
+  const h = createAppTestHarness();
+  const state = h.getState();
+  const admin = state.users.find((u) => u.role === "admin");
+  h.window.setUserSession(admin.name, "admin");
+
+  const pastIso = new Date(Date.now() - 5 * 60 * 60 * 1000).toISOString(); // 5 hours ago
+  const futureIso = new Date(Date.now() + 72 * 60 * 60 * 1000).toISOString(); // 3 days ahead
+
+  state.homeMatches = [
+    { id: "H-PAST", opponent: "Past Home FC", competition: "Premier League", date: "2026-01-01", kickoffIso: pastIso, bookingStatus: "open", buses: [{ busId: 1, title: "Bus 1", capacity: 53, adminReservedSeats: 0, stops: [{ name: "Coxhoe Londis Shop", time: "12:00" }] }] },
+    { id: "H-DUP-1", opponent: "Spurs", competition: "Premier League", date: "2027-02-01", kickoffIso: futureIso, bookingStatus: "open", buses: [{ busId: 1, title: "Bus 1", capacity: 53, adminReservedSeats: 0, stops: [{ name: "Coxhoe Londis Shop", time: "12:00" }] }] },
+    { id: "H-DUP-2", opponent: "Tottenham Hotspur", competition: "Premier League", date: "2027-02-01", kickoffIso: futureIso, bookingStatus: "draft", buses: [{ busId: 1, title: "Bus 1", capacity: 53, adminReservedSeats: 0, stops: [{ name: "Coxhoe Londis Shop", time: "12:00" }] }] }
+  ];
+  state.bookings = [
+    { id: 1001, matchId: "H-PAST", busId: 1, name: "Gary Miller", stop: "Coxhoe Londis Shop", adults: 1, juniors: 0, total: 12 },
+    { id: 1002, matchId: "H-DUP-2", busId: 1, name: "Gary Miller", stop: "Coxhoe Londis Shop", adults: 1, juniors: 0, total: 12 }
+  ];
+  state.awayFixtures = [
+    { id: "A-PAST", opponent: "Past Away FC", competition: "Premier League", date: "2026-01-01", kickoffIso: pastIso, status: "Open", allocation: 20, packagePrice: 45 }
+  ];
+  state.awayRegistrations = [
+    { id: "eoi-old", fixtureId: "A-PAST", memberName: "Gary Miller", allocated: true, paid: true }
+  ];
+
+  await h.window.syncLiveSAFCFixtures();
+
+  // Duplicate Spurs/Tottenham merged into one, and booking 1002 preserved and remapped!
+  const tottenhamMatches = state.homeMatches.filter((m) => m.opponent === "Tottenham" && String(m.kickoffIso).slice(0, 10) === futureIso.slice(0, 10));
+  assert.equal(tottenhamMatches.length, 1, "Duplicate Spurs/Tottenham Hotspur must be merged");
+  const preservedBooking = state.bookings.find((b) => b.id === 1002);
+  assert.ok(preservedBooking, "Booking on merged duplicate fixture must be preserved");
+  assert.equal(preservedBooking.matchId, tottenhamMatches[0].id, "Booking matchId must remap to surviving fixture");
+
+  // Past >3h fixtures hidden from Member Home & Away selects, while historical records stay intact
+  vm.runInContext("renderBusBookingView(); renderMemberAwayView();", h.ctx);
+  const homeSelect = h.document.getElementById("member-home-fixture-select");
+  const awaySelect = h.document.getElementById("member-away-game-select");
+  assert.equal(homeSelect.options.some((o) => o.value === "H-PAST"), false, "Past Home match (>3h) must be hidden from member Home Bus list");
+  assert.equal(awaySelect.options.some((o) => o.value === "A-PAST"), false, "Past Away match (>3h) must be hidden from member Away EOI list");
+  assert.ok(state.bookings.some((b) => b.id === 1001), "Past Home booking record must NOT be deleted");
+  assert.ok(state.awayRegistrations.some((r) => r.id === "eoi-old"), "Past Away EOI record must NOT be deleted");
+});
+
+// =========================================================================
+// TEST 5: SMART HOME BUS ALLOCATOR, RESERVED SEATS, FREE BUS & MANUAL REASSIGNMENT
+// =========================================================================
+test("5. Smart Home Bus Allocator: village lock, Coxhoe preference/overflow, 24h auto-trigger, reserved seats, Free Bus £0, and manual reassignment persistence", async () => {
+  const h = createAppTestHarness();
+  const state = h.getState();
+
+  const admin = state.users.find((u) => u.role === "admin");
+  const gary = state.users.find((u) => u.name === "Gary Miller");
+  gary.balance = 100;
+
+  // Create a 2-bus match: Bus 1 cap 5 (1 admin reserved => 4 public seats), Bus 2 Coxhoe-only cap 3 (0 reserved => 3 public seats)
+  const in20HoursIso = new Date(Date.now() + 20 * 60 * 60 * 1000).toISOString();
+  const match = {
+    id: "H-ALLOC-TEST",
+    opponent: "Middlesbrough",
+    competition: "FA Cup",
+    date: "2027-01-09",
+    kickoffIso: in20HoursIso,
+    bookingStatus: "open",
+    autoAllocatedAt24h: false,
+    buses: [
+      {
+        busId: 1, title: "Bus 1", subtitle: "All Villages & Coxhoe",
+        capacity: 5, adminReservedSeats: 1, reservedSeatsFree: true,
+        isFreeBus: false, adultFare: 12, juniorFare: 8, coxhoeOnly: false,
+        stops: [{ name: "Cassop Dene VIew", time: "10:30" }, { name: "Coxhoe Londis Shop", time: "10:45" }]
+      },
+      {
+        busId: 2, title: "Bus 2", subtitle: "Coxhoe Express",
+        capacity: 3, adminReservedSeats: 0, reservedSeatsFree: false,
+        isFreeBus: false, adultFare: 12, juniorFare: 8, coxhoeOnly: true,
+        stops: [{ name: "Coxhoe Londis Shop", time: "10:45" }]
+      }
+    ]
+  };
+  state.homeMatches = [match];
+  state.selectedHomeMatchId = match.id;
+  state.bookings = [
+    // Village passenger from Cassop (even if they had busPreference "2", MUST be forced to Bus 1!)
+    { id: 201, matchId: match.id, busId: 2, busPreference: "2", name: "Cassop Member", bookedBy: "Cassop Member", stop: "Cassop Dene VIew", adults: 1, juniors: 0, total: 12, isAdminReserved: false, manualBusOverride: false },
+    // Linked family (Parent Gary + U18 Child Phoebe) from Coxhoe preferring Bus 1
+    { id: 202, matchId: match.id, busId: 2, busPreference: "1", name: "Gary Miller", bookedBy: "Gary Miller", stop: "Coxhoe Londis Shop", adults: 1, juniors: 0, total: 12, isAdminReserved: false, manualBusOverride: false },
+    { id: 203, matchId: match.id, busId: 2, busPreference: "1", name: "Phoebe Miller", bookedBy: "Gary Miller", stop: "Coxhoe Londis Shop", adults: 0, juniors: 1, total: 8, isAdminReserved: false, manualBusOverride: false },
+    // Coxhoe member preferring Bus 1 (fills 4th and final public seat on Bus 1)
+    { id: 204, matchId: match.id, busId: 2, busPreference: "1", name: "Coxhoe Pref1", bookedBy: "Coxhoe Pref1", stop: "Coxhoe Londis Shop", adults: 1, juniors: 0, total: 12, isAdminReserved: false, manualBusOverride: false },
+    // Additional Coxhoe member preferring Bus 1 -> Bus 1 public capacity (4) is FULL, so MUST overflow to Bus 2!
+    { id: 205, matchId: match.id, busId: 1, busPreference: "1", name: "Coxhoe Overflow", bookedBy: "Coxhoe Overflow", stop: "Coxhoe Londis Shop", adults: 1, juniors: 0, total: 12, isAdminReserved: false, manualBusOverride: false }
+  ];
+
+  // 5a. Verify Public Capacity Math (Bus 1 public = 5 - 1 = 4, Bus 2 public = 3, Total public = 7, Reserved = 1)
+  const stats = vm.runInContext(`getMatchPoolCapacityStats(appState.homeMatches[0])`, h.ctx);
+  assert.equal(stats.bus1PublicCap, 4, "Bus 1 public capacity must equal capacity - adminReservedSeats");
+  assert.equal(stats.totalPublicCap, 7);
+  assert.equal(stats.remainingReservedSeats, 1);
+
+  // 5b. Test 24-hour Automatic Allocator trigger
+  h.pushCalls.length = 0;
+  const ranAny = await h.window.checkAuto24HourBusAllocations();
+  assert.equal(ranAny, true, "checkAuto24HourBusAllocations must automatically trigger within 24h of kickoff");
+  assert.ok(match.autoAllocatedAt24h, "match.autoAllocatedAt24h timestamp must be recorded");
+
+  const bCassop = state.bookings.find((b) => b.id === 201);
+  const bGary = state.bookings.find((b) => b.id === 202);
+  const bPhoebe = state.bookings.find((b) => b.id === 203);
+  const bPref1 = state.bookings.find((b) => b.id === 204);
+  const bOverflow = state.bookings.find((b) => b.id === 205);
+
+  assert.equal(bCassop.busId, 1, "Cassop village passenger MUST be forced onto Bus 1");
+  assert.equal(bGary.busId, 1, "Gary (Coxhoe, Pref Bus 1) assigned to Bus 1");
+  assert.equal(bPhoebe.busId, bGary.busId, "Linked family member Phoebe MUST stay on same bus as Gary");
+  assert.equal(bPref1.busId, 1, "4th public seat on Bus 1 honors Coxhoe Pref Bus 1");
+  assert.equal(bOverflow.busId, 2, "5th passenger (Coxhoe) MUST overflow to Bus 2 when Bus 1 public seats are full");
+
+  // 5c. Test Capacity Enforcement: fill Bus 1's remaining village seats (2 village bookings), then confirm 3rd village booking is BLOCKED while Coxhoe booking still SUCCEEDS via Bus 2!
+  const capMatch = {
+    id: "H-CAP-TEST",
+    opponent: "Leeds",
+    competition: "Premier League",
+    date: "2027-02-14",
+    kickoffIso: new Date(Date.now() + 96 * 60 * 60 * 1000).toISOString(),
+    bookingStatus: "open",
+    buses: [
+      { busId: 1, title: "Bus 1", capacity: 2, adminReservedSeats: 0, isFreeBus: false, adultFare: 12, juniorFare: 8, stops: [{ name: "Cassop Dene VIew", time: "12:00" }, { name: "Coxhoe Londis Shop", time: "12:15" }] },
+      { busId: 2, title: "Bus 2", capacity: 2, adminReservedSeats: 0, isFreeBus: false, adultFare: 12, juniorFare: 8, coxhoeOnly: true, stops: [{ name: "Coxhoe Londis Shop", time: "12:15" }] }
+    ]
+  };
+  state.homeMatches.push(capMatch);
+  state.selectedHomeMatchId = capMatch.id;
+  state.bookings.push(
+    { id: 301, matchId: capMatch.id, busId: 1, name: "Villager 1", stop: "Cassop Dene VIew", adults: 1, juniors: 0, total: 12 },
+    { id: 302, matchId: capMatch.id, busId: 1, name: "Villager 2", stop: "Cassop Dene VIew", adults: 1, juniors: 0, total: 12 }
+  );
+
+  h.window.setUserSession(gary.name, "member");
+  h.window.pullLatestCloudStateNow = async () => {};
+  h.window.verifyWalletSpendAuthorization = () => true;
+  vm.runInContext("renderBusBookingView();", h.ctx);
+  h.document.getElementById("booking-stop").value = "Cassop Dene VIew";
+  h.alerts.length = 0;
+  await h.window.openBookingModal();
+  assert.ok(h.alerts.some((a) => /Bus 1 village seats are full/i.test(a)), "Non-Coxhoe village booking must be blocked when Bus 1 public seats are full");
+  assert.equal(state.bookings.some((b) => b.matchId === capMatch.id && b.name === "Gary Miller"), false);
+
+  // Switch pickup to Coxhoe -> MUST succeed onto Bus 2!
+  h.document.getElementById("booking-stop").value = "Coxhoe Londis Shop";
+  h.alerts.length = 0;
+  await h.window.openBookingModal();
+  const garyCapBooking = state.bookings.find((b) => b.matchId === capMatch.id && b.name === "Gary Miller");
+  assert.ok(garyCapBooking, "Coxhoe booking must succeed when Bus 2 still has public seats");
+  assert.equal(garyCapBooking.busId, 2);
+
+  // 5d. Test Free Bus Mode (£0 bypass even when member has £0 balance and without wallet PIN auth)
+  const freeMatch = {
+    id: "H-FREE-TEST",
+    opponent: "Burnley",
+    competition: "Premier League",
+    date: "2027-03-01",
+    kickoffIso: new Date(Date.now() + 120 * 60 * 60 * 1000).toISOString(),
+    bookingStatus: "open",
+    buses: [
+      { busId: 1, title: "Bus 1", capacity: 10, adminReservedSeats: 0, isFreeBus: true, adultFare: 12, juniorFare: 8, stops: [{ name: "Coxhoe Londis Shop", time: "12:00" }] }
+    ]
+  };
+  state.homeMatches.push(freeMatch);
+  state.selectedHomeMatchId = freeMatch.id;
+  gary.balance = 0;
+  let pinCalled = false;
+  h.window.verifyWalletSpendAuthorization = () => { pinCalled = true; return false; };
+  vm.runInContext("renderBusBookingView();", h.ctx);
+  assert.match(h.document.getElementById("travel-coach-price-pill").textContent, /FREE/i, "Free Bus must clearly badge FREE in UI");
+  await h.window.openBookingModal();
+  const freeBooking = state.bookings.find((b) => b.matchId === freeMatch.id && b.name === "Gary Miller");
+  assert.ok(freeBooking, "Free Bus must allow booking with £0 wallet balance");
+  assert.equal(freeBooking.total, 0, "Free Bus booking fare must be £0");
+  assert.equal(pinCalled, false, "Free Bus must bypass wallet spend authorization");
+
+  // 5e. Test Admin Reserved Seat booking (Free mode)
+  h.window.setUserSession(admin.name, "admin");
+  state.selectedHomeMatchId = match.id;
+  admin.balance = 0;
+  vm.runInContext("renderBusBookingView();", h.ctx);
+  assert.equal(h.document.getElementById("booking-admin-reserved-group").style.display, "block", "Admin should see Reserved Seat checkbox");
+  h.document.getElementById("booking-use-admin-reserved").checked = true;
+  h.document.getElementById("booking-stop").value = "Coxhoe Londis Shop";
+  await h.window.openBookingModal();
+  const adminResBooking = state.bookings.find((b) => b.matchId === match.id && b.isAdminReserved === true);
+  assert.ok(adminResBooking, "Admin must be able to book into Admin Reserved seat");
+  assert.equal(adminResBooking.total, 0, "Reserved seat with reservedSeatsFree=true must be £0");
+
+  // 5f. Test Manual Admin Bus Reassignment (Add-on to Part 3)
+  h.pushCalls.length = 0;
+  h.supabaseWrites.length = 0;
+  await h.window.adminReassignBookingBus(204, 2); // Move Coxhoe Pref1 from Bus 1 -> Bus 2
+  assert.equal(bPref1.busId, 2, "Manual admin reassignment must move passenger to Bus 2");
+  assert.equal(bPref1.manualBusOverride, true, "Manual reassignment must set manualBusOverride = true");
+  assert.ok(h.supabaseWrites.some((w) => w.table === "club_state"), "Manual reassignment must persist to Supabase");
+  assert.ok(h.pushCalls.some((p) => p.body.targetMemberName === "Coxhoe Pref1" && /Bus Assignment Updated/i.test(p.body.title)), "Manual reassignment must trigger push notification");
+
+  // Re-run Smart Allocator -> MUST NOT overwrite manualBusOverride!
+  h.window.runSmartBusAllocator(match.id, false);
+  assert.equal(bPref1.busId, 2, "Re-running allocator must NOT overwrite manually reassigned passenger");
+  assert.equal(bPref1.manualBusOverride, true);
+});
+
+// =========================================================================
+// TEST 6: AWAY MATCH EOI AUTOFILL PRESERVATION & INDIVIDUAL ADMIN GROUPING
+// =========================================================================
+test("6. Away EOI: autofill preserves ticked family members (Phoebe), Treat as a group checkbox, and Admin individual rows with shared Group wrapper", () => {
+  const h = createAppTestHarness();
+  const state = h.getState();
+
+  const gary = state.users.find((u) => u.name === "Gary Miller");
+  h.window.setUserSession(gary.name, "member");
+
+  const awayFix = {
+    id: "A-TEST-01",
+    opponent: "Arsenal",
+    competition: "Premier League",
+    date: "2027-02-20",
+    time: "15:00",
+    kickoffIso: new Date(Date.now() + 100 * 60 * 60 * 1000).toISOString(),
+    allocation: 20,
+    packagePrice: 45,
+    status: "Open"
+  };
+  state.awayFixtures = [awayFix];
+  state.awayRegistrations = [];
+
+  vm.runInContext("renderMemberAwayView();", h.ctx);
+
+  // Tick Phoebe Miller (linked family member)
+  const cbsBefore = h.document.querySelectorAll(".away-party-member-cb");
+  const phoebeCb = cbsBefore.find((cb) => cb.getAttribute("data-name") === "Phoebe Miller");
+  assert.ok(phoebeCb, "Linked family member Phoebe Miller must be rendered");
+  phoebeCb.checked = true;
+  h.window.toggleAwayPartyCheckbox(phoebeCb);
+
+  // Tick "Treat us as a group"
+  const grpCb = h.document.getElementById("away-treat-as-group-cb");
+  assert.ok(grpCb, "Treat us as a group checkbox must exist");
+  grpCb.checked = true;
+  h.window.toggleAwayTreatAsGroup(true);
+
+  // Add another branch member via autofill -> Phoebe MUST STAY TICKED!
+  h.window.selectAwayExtraMember("Dave Smith", "Adult");
+
+  const cbsAfter = h.document.querySelectorAll(".away-party-member-cb");
+  const phoebeAfter = cbsAfter.find((cb) => cb.getAttribute("data-name") === "Phoebe Miller");
+  const daveAfter = cbsAfter.find((cb) => cb.getAttribute("data-name") === "Dave Smith");
+  assert.equal(phoebeAfter.checked, true, "Autofill MUST preserve Phoebe Miller's ticked checkbox");
+  assert.equal(daveAfter.checked, true, "Added autofill member Dave Smith must be ticked");
+  assert.equal(h.document.getElementById("away-treat-as-group-cb").checked, true, "Treat us as a group checkbox must remain checked after autofill");
+
+  // Submit Away EOI
+  h.window.registerAwayInterest(awayFix.id);
+
+  const regs = state.awayRegistrations.filter((r) => r.fixtureId === awayFix.id);
+  assert.equal(regs.length, 3, "Each selected applicant must have their own individual EOI registration record");
+  assert.ok(regs.every((r) => r.treatAsGroup === true && r.groupId), "All 3 records must share treatAsGroup=true and a groupId");
+  assert.equal(new Set(regs.map((r) => r.groupId)).size, 1, "All 3 members must share the exact same groupId");
+
+  // Switch to Admin Panel Away EOI view
+  const admin = state.users.find((u) => u.role === "admin");
+  h.window.setUserSession(admin.name, "admin");
+  h.window.renderAdminAwayFixture();
+
+  const adminHtml = h.document.getElementById("admin-away-fixture-manager").innerHTML;
+  assert.match(adminHtml, /away-eoi-group-box/, "Admin view must visually group linked group members in a shared container");
+  assert.match(adminHtml, /Group Request/, "Admin view must show a Group badge");
+  const rowMatches = adminHtml.match(/class='away-eoi-member-row'/g) || [];
+  assert.equal(rowMatches.length, 3, "Admin view must display 3 individual member rows");
+  const succButtons = adminHtml.match(/data-action='notify-successful'/g) || [];
+  const unsuccButtons = adminHtml.match(/data-action='notify-unsuccessful'/g) || [];
+  assert.equal(succButtons.length, 3, "Every individual member row must have its own Notify Successful button");
+  assert.equal(unsuccButtons.length, 3, "Every individual member row must have its own Notify Unsuccessful button");
+
+  // Mark Gary Successful and Dave Unsuccessful independently
+  const garyReg = regs.find((r) => r.memberName === "Gary Miller");
+  const daveReg = regs.find((r) => r.memberName === "Dave Smith");
+  h.pushCalls.length = 0;
+  h.window.adminSetAwayMemberOutcome(awayFix.id, garyReg.id, "successful");
+  h.window.adminSetAwayMemberOutcome(awayFix.id, daveReg.id, "unsuccessful");
+
+  assert.equal(garyReg.allocated, true);
+  assert.equal(garyReg.outcome, "successful");
+  assert.equal(daveReg.allocated, false);
+  assert.equal(daveReg.outcome, "unsuccessful");
+  assert.ok(h.pushCalls.some((p) => p.body.targetMemberName === "Gary Miller" && /Successful/i.test(p.body.title)));
+  assert.ok(h.pushCalls.some((p) => p.body.targetMemberName === "Dave Smith" && /Unsuccessful/i.test(p.body.title)));
+});
+
+// =========================================================================
+// TEST 7: FULL PUSH NOTIFICATION AUDIT & ERROR LOGGING
+// =========================================================================
+test("7. Push Notification Audit: triggers sendBackgroundPushNotification across all events and logs errors via console.error", async () => {
+  const h = createAppTestHarness();
+  const state = h.getState();
+  const admin = state.users.find((u) => u.role === "admin");
+  const gary = state.users.find((u) => u.name === "Gary Miller");
+
+  h.window.setUserSession(admin.name, "admin");
+  h.pushCalls.length = 0;
+
+  // 1. Bus Open & Bus Close
+  const m = {
+    id: "H-PUSH-1", opponent: "Fulham", competition: "Premier League", date: "2027-03-10",
+    kickoffIso: new Date(Date.now() + 96 * 60 * 60 * 1000).toISOString(),
+    bookingStatus: "draft",
+    buses: [{ busId: 1, title: "Bus 1", capacity: 53, adminReservedSeats: 0, isFreeBus: false, adultFare: 12, juniorFare: 8, stops: [{ name: "Coxhoe Londis Shop", time: "12:00" }] }]
+  };
+  state.homeMatches = [m];
+  state.selectedHomeMatchId = m.id;
+  h.window.adminToggleBookingStatus(m.id); // Open
+  h.window.adminToggleBookingStatus(m.id); // Close
+  assert.ok(h.pushCalls.some((p) => p.body.title.startsWith("🚌 Home Bus Now Open")), "Bus Open must trigger push");
+  assert.ok(h.pushCalls.some((p) => p.body.title.startsWith("🚌 Home Bus Closed")), "Bus Close must trigger push");
+
+  // 2. Seat Cancel & Refund (Paid AND Free)
+  state.bookings = [
+    { id: 501, matchId: m.id, busId: 1, name: "Gary Miller", bookedBy: "Gary Miller", stop: "Coxhoe Londis Shop", adults: 1, juniors: 0, total: 12 },
+    { id: 502, matchId: m.id, busId: 1, name: "Gary Miller", bookedBy: "Gary Miller", stop: "Coxhoe Londis Shop", adults: 1, juniors: 0, total: 0 }
+  ];
+  h.window.cancelMyBooking(501);
+  h.window.cancelMyBooking(502);
+  assert.ok(h.pushCalls.some((p) => /Coach Refund/i.test(p.body.title) && p.body.targetMemberName === "Gary Miller"), "Paid cancel must trigger refund push");
+  assert.ok(h.pushCalls.some((p) => /Coach Seat Cancelled/i.test(p.body.title) && p.body.targetMemberName === "Gary Miller"), "Free cancel must trigger cancellation push");
+
+  // 3. Helpdesk Reply (Admin -> Member)
+  state.helpdeskTickets = [{ id: "TICK-777", member: "Gary Miller", topic: "Coach", status: "open", messages: [], internalNotes: [] }];
+  h.window.openMailboxThreadModal("TICK-777");
+  h.document.getElementById("public-reply-input").value = "Your seat is sorted!";
+  await h.window.submitPublicReply("TICK-777");
+  assert.ok(h.pushCalls.some((p) => /Helpdesk Reply/i.test(p.body.title) && p.body.targetMemberName === "Gary Miller"), "Admin Helpdesk reply must trigger push to member");
+
+  // 4. Direct Message
+  h.window.setUserSession(gary.name, "member");
+  h.window._activeDMRecipient = admin.name;
+  vm.runInContext("renderDirectMessagesView();", h.ctx);
+  h.document.getElementById("dm-message-input").value = "See you at Londis!";
+  await h.window.sendDirectMessage();
+  assert.ok(h.pushCalls.some((p) => p.body.channel === "privateDms" && p.body.targetMemberName === admin.name), "Direct Message must trigger push");
+
+  // 5. Announcement / Broadcast
+  h.window.setUserSession(admin.name, "admin");
+  h.document.getElementById("admin-news-title").value = "Matchday Update";
+  h.document.getElementById("admin-news-body").value = "Coach leaves 15 mins early!";
+  await h.window.adminPostAnnouncement();
+  assert.ok(h.pushCalls.some((p) => /Matchday Update/.test(p.body.title)), "Admin announcement must trigger broadcast push");
+
+  // 6. Push Error Logging via console.error
+  h.consoleErrors.length = 0;
+  h.setForcePushError("Edge function timeout");
+  const ok = await h.window.sendBackgroundPushNotification({ title: "Fail Test", body: "Testing error log" });
+  assert.equal(ok, false, "Failed push invoke must return false");
+  assert.ok(h.consoleErrors.length > 0, "Failed push invoke must log error cleanly via console.error");
+});
+
+// =========================================================================
+// TEST 8: LOGIN INPUT DISABLING, AUTOCOMPLETE HYGIENE & ADMIN BOTTOM NAV TAB
+// =========================================================================
+test("8. Auth Form Hygiene & Admin Bottom Nav: login inputs disabled when logged in, autocomplete=off on chat/helpdesk, #nav-admin visible only for admins", () => {
+  const h = createAppTestHarness();
+  const state = h.getState();
+
+  const admin = state.users.find((u) => u.role === "admin");
+  const member = state.users.find((u) => u.role !== "admin" && !/Child|Junior/i.test(u.category || ""));
+  const loginIds = ["login-username", "login-password-input", "quick-unlock-pin-input", "reg-password", "reg-password-confirm"];
+
+  // Log in as standard member -> login inputs disabled, #nav-admin HIDDEN
+  h.window.setUserSession(member.name, "member");
+  for (const id of loginIds) {
+    assert.equal(h.document.getElementById(id).disabled, true, `${id} must be disabled while logged in`);
+  }
+  assert.equal(h.document.getElementById("nav-admin").style.display, "none", "#nav-admin must be hidden for non-admin members");
+
+  // Log in as admin -> login inputs disabled, #nav-admin VISIBLE
+  h.window.setUserSession(admin.name, "admin");
+  assert.equal(h.document.getElementById("nav-admin").style.display, "flex", "#nav-admin must be visible for admins");
+
+  // Log out -> login inputs RE-ENABLED, #nav-admin HIDDEN
+  h.window.handleLogout();
+  for (const id of loginIds) {
+    assert.equal(h.document.getElementById(id).disabled, false, `${id} must be re-enabled on logout`);
+  }
+  assert.equal(h.document.getElementById("nav-admin").style.display, "none", "#nav-admin must be hidden on logout");
+
+  // Static & dynamic autocomplete="off" verification
+  assert.match(INDEX_HTML, /id="bus-chat-input"[^>]*autocomplete="off"/i, "bus-chat-input must have autocomplete=off");
+  assert.match(INDEX_HTML, /id="helpdesk-query"[^>]*autocomplete="off"/i, "helpdesk-query must have autocomplete=off");
+  assert.match(APP_JS, /id='dm-message-input'[^>]*autocomplete='off'/i, "dm-message-input must have autocomplete=off");
+  assert.match(APP_JS, /id='public-reply-input'[^>]*autocomplete='off'/i, "public-reply-input must have autocomplete=off");
+  assert.match(APP_JS, /id='admin-internal-note-input'[^>]*autocomplete='off'/i, "admin-internal-note-input must have autocomplete=off");
+});
