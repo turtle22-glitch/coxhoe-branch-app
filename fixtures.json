@@ -1,0 +1,119 @@
+[
+  {
+    "id": "H-412",
+    "opponent": "Hull City",
+    "competition": "Premier League",
+    "kickoffIso": "2027-01-02T15:00:00Z",
+    "dateDisplay": "Sat 2 Jan 2027",
+    "timeDisplay": "15:00",
+    "venue": "Stadium of Light"
+  },
+  {
+    "id": "H-413",
+    "opponent": "Liverpool",
+    "competition": "Premier League",
+    "kickoffIso": "2027-01-05T20:15:00Z",
+    "dateDisplay": "Tue 5 Jan 2027",
+    "timeDisplay": "20:15",
+    "venue": "Stadium of Light"
+  },
+  {
+    "id": "H-FA-414",
+    "opponent": "Middlesbrough",
+    "competition": "FA Cup",
+    "kickoffIso": "2027-01-09T12:15:00Z",
+    "dateDisplay": "Sat 9 Jan 2027",
+    "timeDisplay": "12:15",
+    "venue": "Stadium of Light"
+  },
+  {
+    "id": "H-416",
+    "opponent": "Coventry City",
+    "competition": "Premier League",
+    "kickoffIso": "2027-01-24T14:00:00Z",
+    "dateDisplay": "Sun 24 Jan 2027",
+    "timeDisplay": "14:00",
+    "venue": "Stadium of Light"
+  },
+  {
+    "id": "H-417",
+    "opponent": "Levski Sofia",
+    "competition": "UEFA Europa League",
+    "kickoffIso": "2027-01-28T20:00:00Z",
+    "dateDisplay": "Thu 28 Jan 2027",
+    "timeDisplay": "20:00",
+    "venue": "Stadium of Light"
+  },
+  {
+    "id": "H-419",
+    "opponent": "Aston Villa",
+    "competition": "Premier League",
+    "kickoffIso": "2027-02-06T15:00:00Z",
+    "dateDisplay": "Sat 6 Feb 2027",
+    "timeDisplay": "15:00",
+    "venue": "Stadium of Light"
+  },
+  {
+    "id": "H-421",
+    "opponent": "Everton",
+    "competition": "Premier League",
+    "kickoffIso": "2027-02-20T15:00:00Z",
+    "dateDisplay": "Sat 20 Feb 2027",
+    "timeDisplay": "15:00",
+    "venue": "Stadium of Light"
+  },
+  {
+    "id": "H-423",
+    "opponent": "Man Utd",
+    "competition": "Premier League",
+    "kickoffIso": "2027-03-03T20:00:00Z",
+    "dateDisplay": "Wed 3 Mar 2027",
+    "timeDisplay": "20:00",
+    "venue": "Stadium of Light"
+  },
+  {
+    "id": "H-424",
+    "opponent": "Brentford",
+    "competition": "Premier League",
+    "kickoffIso": "2027-03-13T15:00:00Z",
+    "dateDisplay": "Sat 13 Mar 2027",
+    "timeDisplay": "15:00",
+    "venue": "Stadium of Light"
+  },
+  {
+    "id": "H-426",
+    "opponent": "Ipswich Town",
+    "competition": "Premier League",
+    "kickoffIso": "2027-04-10T14:00:00Z",
+    "dateDisplay": "Sat 10 Apr 2027",
+    "timeDisplay": "15:00",
+    "venue": "Stadium of Light"
+  },
+  {
+    "id": "H-429",
+    "opponent": "Newcastle",
+    "competition": "Premier League",
+    "kickoffIso": "2027-05-01T14:00:00Z",
+    "dateDisplay": "Sat 1 May 2027",
+    "timeDisplay": "15:00",
+    "venue": "Stadium of Light"
+  },
+  {
+    "id": "H-431",
+    "opponent": "Bournemouth",
+    "competition": "Premier League",
+    "kickoffIso": "2027-05-15T14:00:00Z",
+    "dateDisplay": "Sat 15 May 2027",
+    "timeDisplay": "15:00",
+    "venue": "Stadium of Light"
+  },
+  {
+    "id": "H-433",
+    "opponent": "Man City",
+    "competition": "Premier League",
+    "kickoffIso": "2027-05-30T15:00:00Z",
+    "dateDisplay": "Sun 30 May 2027",
+    "timeDisplay": "16:00",
+    "venue": "Stadium of Light"
+  }
+]

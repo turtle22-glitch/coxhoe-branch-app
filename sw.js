@@ -1,10 +1,11 @@
 // Increment this version number whenever you push major layout changes
-const CACHE_VERSION = 'coxhoe-safc-v24';
+const CACHE_VERSION = 'coxhoe-safc-v25';
 const STATIC_ASSETS = [
   './',
   './index.html',
   './styles.css',
   './app.js',
+  './fixtures.json',
   './manifest.json',
   './icon-192.png',
   './icon-512.png'

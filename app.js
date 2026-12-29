@@ -34,41 +34,42 @@ var DEFAULT_STOPS = [
   localStorage.removeItem(k);
 });
 
-// Verified 2026/27 Sunderland AFC Multi-Competition Schedule (Premier League, Europa League, EFL Cup)
+// Verified 2026/27 Sunderland AFC Multi-Competition Schedule (Premier League, FA Cup, Europa League, EFL Cup)
 var VERIFIED_2026_27_SAFC_SCHEDULE = [
   { id: "A-401", opponent: "Aston Villa", type: "AWAY", competition: "Premier League", venue: "Villa Park", city: "Birmingham", country: "UK", dateTime: "2026-11-21T15:00:00Z", coords: { lat: 52.5092, lon: -1.8847 } },
-  { id: "H-402", opponent: "Jagiellonia Białystok", type: "HOME", competition: "UEFA Europa League", venue: "Stadium of Light", city: "Sunderland", country: "UK", dateTime: "2026-11-26T20:00:00Z", coords: { lat: 54.9146, lon: -1.3882 } },
-  { id: "H-403", opponent: "Tottenham Hotspur", type: "HOME", competition: "Premier League", venue: "Stadium of Light", city: "Sunderland", country: "UK", dateTime: "2026-11-29T14:05:00Z", coords: { lat: 54.9146, lon: -1.3882 } },
+  { id: "H-402", opponent: "Jagiellonia", type: "HOME", competition: "UEFA Europa League", venue: "Stadium of Light", city: "Sunderland", country: "UK", dateTime: "2026-11-26T20:00:00Z", coords: { lat: 54.9146, lon: -1.3882 } },
+  { id: "H-403", opponent: "Tottenham", type: "HOME", competition: "Premier League", venue: "Stadium of Light", city: "Sunderland", country: "UK", dateTime: "2026-11-29T14:05:00Z", coords: { lat: 54.9146, lon: -1.3882 } },
   { id: "A-404", opponent: "Liverpool", type: "AWAY", competition: "Premier League", venue: "Anfield", city: "Liverpool", country: "UK", dateTime: "2026-12-02T19:30:00Z", coords: { lat: 53.4308, lon: -2.9608 } },
-  { id: "A-405", opponent: "Newcastle United", type: "AWAY", competition: "Premier League", venue: "St. James' Park", city: "Newcastle", country: "UK", dateTime: "2026-12-06T14:00:00Z", coords: { lat: 54.9756, lon: -1.6217 } },
+  { id: "A-405", opponent: "Newcastle", type: "AWAY", competition: "Premier League", venue: "St. James' Park", city: "Newcastle", country: "UK", dateTime: "2026-12-06T14:00:00Z", coords: { lat: 54.9756, lon: -1.6217 } },
   { id: "A-406", opponent: "AC Milan", type: "AWAY", competition: "UEFA Europa League", venue: "San Siro Stadium", city: "Milan", country: "Italy", dateTime: "2026-12-10T20:00:00Z", coords: { lat: 45.4781, lon: 9.1240 } },
-  { id: "H-407", opponent: "Nottingham Forest", type: "HOME", competition: "Premier League", venue: "Stadium of Light", city: "Sunderland", country: "UK", dateTime: "2026-12-13T14:00:00Z", coords: { lat: 54.9146, lon: -1.3882 } },
-  { id: "A-408", opponent: "Crystal Palace", type: "AWAY", competition: "EFL Cup Quarter-Final", venue: "Selhurst Park", city: "London", country: "UK", dateTime: "2026-12-16T19:30:00Z", coords: { lat: 51.3983, lon: -0.0855 } },
+  { id: "H-407", opponent: "Nott'm Forest", type: "HOME", competition: "Premier League", venue: "Stadium of Light", city: "Sunderland", country: "UK", dateTime: "2026-12-13T14:00:00Z", coords: { lat: 54.9146, lon: -1.3882 } },
+  { id: "A-408", opponent: "Crystal Palace", type: "AWAY", competition: "EFL Cup", venue: "Selhurst Park", city: "London", country: "UK", dateTime: "2026-12-16T19:30:00Z", coords: { lat: 51.3983, lon: -0.0855 } },
   { id: "H-409", opponent: "Crystal Palace", type: "HOME", competition: "Premier League", venue: "Stadium of Light", city: "Sunderland", country: "UK", dateTime: "2026-12-20T14:00:00Z", coords: { lat: 54.9146, lon: -1.3882 } },
   { id: "A-410", opponent: "Everton", type: "AWAY", competition: "Premier League", venue: "Hill Dickinson Stadium", city: "Liverpool", country: "UK", dateTime: "2026-12-26T15:00:00Z", coords: { lat: 53.4389, lon: -3.0003 } },
-  { id: "A-411", opponent: "Manchester United", type: "AWAY", competition: "Premier League", venue: "Old Trafford", city: "Manchester", country: "UK", dateTime: "2026-12-30T19:30:00Z", coords: { lat: 53.4631, lon: -2.2913 } },
+  { id: "A-411", opponent: "Man Utd", type: "AWAY", competition: "Premier League", venue: "Old Trafford", city: "Manchester", country: "UK", dateTime: "2026-12-30T19:30:00Z", coords: { lat: 53.4631, lon: -2.2913 } },
   { id: "H-412", opponent: "Hull City", type: "HOME", competition: "Premier League", venue: "Stadium of Light", city: "Sunderland", country: "UK", dateTime: "2027-01-02T15:00:00Z", coords: { lat: 54.9146, lon: -1.3882 } },
   { id: "H-413", opponent: "Liverpool", type: "HOME", competition: "Premier League", venue: "Stadium of Light", city: "Sunderland", country: "UK", dateTime: "2027-01-05T20:15:00Z", coords: { lat: 54.9146, lon: -1.3882 } },
+  { id: "H-FA-414", opponent: "Middlesbrough", type: "HOME", competition: "FA Cup", venue: "Stadium of Light", city: "Sunderland", country: "UK", dateTime: "2027-01-09T12:15:00Z", coords: { lat: 54.9146, lon: -1.3882 } },
   { id: "A-414", opponent: "Chelsea", type: "AWAY", competition: "Premier League", venue: "Stamford Bridge", city: "London", country: "UK", dateTime: "2027-01-16T15:00:00Z", coords: { lat: 51.4817, lon: -0.1910 } },
-  { id: "A-415", opponent: "R.S.C. Anderlecht", type: "AWAY", competition: "UEFA Europa League", venue: "Lotto Park", city: "Brussels", country: "Belgium", dateTime: "2027-01-21T20:00:00Z", coords: { lat: 50.8342, lon: 4.2983 } },
-  { id: "H-416", opponent: "Coventry City", type: "HOME", competition: "Premier League", venue: "Stadium of Light", city: "Sunderland", country: "UK", dateTime: "2027-01-23T15:00:00Z", coords: { lat: 54.9146, lon: -1.3882 } },
-  { id: "H-417", opponent: "PFC Levski Sofia", type: "HOME", competition: "UEFA Europa League", venue: "Stadium of Light", city: "Sunderland", country: "UK", dateTime: "2027-01-28T20:00:00Z", coords: { lat: 54.9146, lon: -1.3882 } },
-  { id: "A-418", opponent: "Tottenham Hotspur", type: "AWAY", competition: "Premier League", venue: "Tottenham Hotspur Stadium", city: "London", country: "UK", dateTime: "2027-01-30T15:00:00Z", coords: { lat: 51.6042, lon: -0.0662 } },
+  { id: "A-415", opponent: "Anderlecht", type: "AWAY", competition: "UEFA Europa League", venue: "Lotto Park", city: "Brussels", country: "Belgium", dateTime: "2027-01-21T20:00:00Z", coords: { lat: 50.8342, lon: 4.2983 } },
+  { id: "H-416", opponent: "Coventry City", type: "HOME", competition: "Premier League", venue: "Stadium of Light", city: "Sunderland", country: "UK", dateTime: "2027-01-24T14:00:00Z", coords: { lat: 54.9146, lon: -1.3882 } },
+  { id: "H-417", opponent: "Levski Sofia", type: "HOME", competition: "UEFA Europa League", venue: "Stadium of Light", city: "Sunderland", country: "UK", dateTime: "2027-01-28T20:00:00Z", coords: { lat: 54.9146, lon: -1.3882 } },
+  { id: "A-418", opponent: "Tottenham", type: "AWAY", competition: "Premier League", venue: "Tottenham Hotspur Stadium", city: "London", country: "UK", dateTime: "2027-01-30T15:00:00Z", coords: { lat: 51.6042, lon: -0.0662 } },
   { id: "H-419", opponent: "Aston Villa", type: "HOME", competition: "Premier League", venue: "Stadium of Light", city: "Sunderland", country: "UK", dateTime: "2027-02-06T15:00:00Z", coords: { lat: 54.9146, lon: -1.3882 } },
   { id: "A-420", opponent: "Hull City", type: "AWAY", competition: "Premier League", venue: "MKM Stadium", city: "Hull", country: "UK", dateTime: "2027-02-10T20:00:00Z", coords: { lat: 53.7461, lon: -0.3678 } },
   { id: "H-421", opponent: "Everton", type: "HOME", competition: "Premier League", venue: "Stadium of Light", city: "Sunderland", country: "UK", dateTime: "2027-02-20T15:00:00Z", coords: { lat: 54.9146, lon: -1.3882 } },
   { id: "A-422", opponent: "Crystal Palace", type: "AWAY", competition: "Premier League", venue: "Selhurst Park", city: "London", country: "UK", dateTime: "2027-02-27T15:00:00Z", coords: { lat: 51.3983, lon: -0.0855 } },
-  { id: "H-423", opponent: "Manchester United", type: "HOME", competition: "Premier League", venue: "Stadium of Light", city: "Sunderland", country: "UK", dateTime: "2027-03-03T20:00:00Z", coords: { lat: 54.9146, lon: -1.3882 } },
+  { id: "H-423", opponent: "Man Utd", type: "HOME", competition: "Premier League", venue: "Stadium of Light", city: "Sunderland", country: "UK", dateTime: "2027-03-03T20:00:00Z", coords: { lat: 54.9146, lon: -1.3882 } },
   { id: "H-424", opponent: "Brentford", type: "HOME", competition: "Premier League", venue: "Stadium of Light", city: "Sunderland", country: "UK", dateTime: "2027-03-13T15:00:00Z", coords: { lat: 54.9146, lon: -1.3882 } },
   { id: "A-425", opponent: "Arsenal", type: "AWAY", competition: "Premier League", venue: "Emirates Stadium", city: "London", country: "UK", dateTime: "2027-03-20T15:00:00Z", coords: { lat: 51.5549, lon: -0.1084 } },
   { id: "H-426", opponent: "Ipswich Town", type: "HOME", competition: "Premier League", venue: "Stadium of Light", city: "Sunderland", country: "UK", dateTime: "2027-04-10T14:00:00Z", coords: { lat: 54.9146, lon: -1.3882 } },
   { id: "A-427", opponent: "Fulham", type: "AWAY", competition: "Premier League", venue: "Craven Cottage", city: "London", country: "UK", dateTime: "2027-04-17T14:00:00Z", coords: { lat: 51.4749, lon: -0.2217 } },
-  { id: "A-428", opponent: "Nottingham Forest", type: "AWAY", competition: "Premier League", venue: "City Ground", city: "Nottingham", country: "UK", dateTime: "2027-04-24T14:00:00Z", coords: { lat: 52.9399, lon: -1.1325 } },
-  { id: "H-429", opponent: "Newcastle United", type: "HOME", competition: "Premier League", venue: "Stadium of Light", city: "Sunderland", country: "UK", dateTime: "2027-05-01T14:00:00Z", coords: { lat: 54.9146, lon: -1.3882 } },
-  { id: "A-430", opponent: "Brighton & Hove Albion", type: "AWAY", competition: "Premier League", venue: "Amex Stadium", city: "Brighton", country: "UK", dateTime: "2027-05-08T14:00:00Z", coords: { lat: 50.8616, lon: -0.0837 } },
-  { id: "H-431", opponent: "AFC Bournemouth", type: "HOME", competition: "Premier League", venue: "Stadium of Light", city: "Sunderland", country: "UK", dateTime: "2027-05-15T14:00:00Z", coords: { lat: 54.9146, lon: -1.3882 } },
+  { id: "A-428", opponent: "Nott'm Forest", type: "AWAY", competition: "Premier League", venue: "City Ground", city: "Nottingham", country: "UK", dateTime: "2027-04-24T14:00:00Z", coords: { lat: 52.9399, lon: -1.1325 } },
+  { id: "H-429", opponent: "Newcastle", type: "HOME", competition: "Premier League", venue: "Stadium of Light", city: "Sunderland", country: "UK", dateTime: "2027-05-01T14:00:00Z", coords: { lat: 54.9146, lon: -1.3882 } },
+  { id: "A-430", opponent: "Brighton", type: "AWAY", competition: "Premier League", venue: "Amex Stadium", city: "Brighton", country: "UK", dateTime: "2027-05-08T14:00:00Z", coords: { lat: 50.8616, lon: -0.0837 } },
+  { id: "H-431", opponent: "Bournemouth", type: "HOME", competition: "Premier League", venue: "Stadium of Light", city: "Sunderland", country: "UK", dateTime: "2027-05-15T14:00:00Z", coords: { lat: 54.9146, lon: -1.3882 } },
   { id: "A-432", opponent: "Leeds United", type: "AWAY", competition: "Premier League", venue: "Elland Road", city: "Leeds", country: "UK", dateTime: "2027-05-23T14:00:00Z", coords: { lat: 53.7778, lon: -1.5730 } },
-  { id: "H-433", opponent: "Manchester City", type: "HOME", competition: "Premier League", venue: "Stadium of Light", city: "Sunderland", country: "UK", dateTime: "2027-05-30T15:00:00Z", coords: { lat: 54.9146, lon: -1.3882 } }
+  { id: "H-433", opponent: "Man City", type: "HOME", competition: "Premier League", venue: "Stadium of Light", city: "Sunderland", country: "UK", dateTime: "2027-05-30T15:00:00Z", coords: { lat: 54.9146, lon: -1.3882 } }
 ];
 
 var VENUE_COORDS_CACHE = JSON.parse(localStorage.getItem("coxhoe_venue_coords_cache_v23") || '{"Stadium of Light":{"lat":54.9146,"lon":-1.3882}}');
@@ -113,27 +114,195 @@ async function resolveDynamicVenueCoords(venueName, cityName, countryName, oppon
   return homeDefault;
 }
 
+// Canonical Club & Competition Normalizers (prevents Spurs/Tottenham, C Palace/Crystal Palace, Man City/Man Utd duplicates)
+var CLUB_OPPONENT_ALIASES = {
+  "tottenham hotspur": "Tottenham",
+  "tottenham": "Tottenham",
+  "spurs": "Tottenham",
+  "crystal palace": "Crystal Palace",
+  "c palace": "Crystal Palace",
+  "c. palace": "Crystal Palace",
+  "palace": "Crystal Palace",
+  "manchester city": "Man City",
+  "man city": "Man City",
+  "man. city": "Man City",
+  "m city": "Man City",
+  "manchester united": "Man Utd",
+  "manchester utd": "Man Utd",
+  "man united": "Man Utd",
+  "man utd": "Man Utd",
+  "man. united": "Man Utd",
+  "man. utd": "Man Utd",
+  "newcastle united": "Newcastle",
+  "newcastle utd": "Newcastle",
+  "newcastle": "Newcastle",
+  "nottingham forest": "Nott'm Forest",
+  "nott'm forest": "Nott'm Forest",
+  "nottm forest": "Nott'm Forest",
+  "nott forest": "Nott'm Forest",
+  "brighton & hove albion": "Brighton",
+  "brighton and hove albion": "Brighton",
+  "brighton & hove": "Brighton",
+  "brighton": "Brighton",
+  "wolverhampton wanderers": "Wolves",
+  "wolverhampton": "Wolves",
+  "wolves": "Wolves",
+  "west ham united": "West Ham",
+  "west ham utd": "West Ham",
+  "west ham": "West Ham",
+  "west bromwich albion": "West Brom",
+  "west brom": "West Brom",
+  "sheffield united": "Sheffield Utd",
+  "sheffield utd": "Sheffield Utd",
+  "sheffield wednesday": "Sheffield Wed",
+  "sheffield wed": "Sheffield Wed",
+  "bournemouth": "Bournemouth",
+  "leeds united": "Leeds United",
+  "leeds utd": "Leeds United",
+  "leeds": "Leeds United",
+  "coventry city": "Coventry City",
+  "coventry": "Coventry City",
+  "hull city": "Hull City",
+  "hull": "Hull City",
+  "ipswich town": "Ipswich Town",
+  "ipswich": "Ipswich Town",
+  "leicester city": "Leicester City",
+  "leicester": "Leicester City",
+  "norwich city": "Norwich City",
+  "norwich": "Norwich City",
+  "middlesbrough": "Middlesbrough",
+  "boro": "Middlesbrough",
+  "aston villa": "Aston Villa",
+  "arsenal": "Arsenal",
+  "brentford": "Brentford",
+  "chelsea": "Chelsea",
+  "everton": "Everton",
+  "fulham": "Fulham",
+  "liverpool": "Liverpool",
+  "burnley": "Burnley",
+  "southampton": "Southampton",
+  "levski sofia": "Levski Sofia",
+  "jagiellonia bialystok": "Jagiellonia",
+  "jagiellonia białystok": "Jagiellonia",
+  "jagiellonia": "Jagiellonia",
+  "anderlecht": "Anderlecht"
+};
+
+function normalizeClubOpponentName(rawName) {
+  if (!rawName) return "TBC";
+  var cleaned = String(rawName).trim().replace(/\s+/g, " ")
+    .replace(/^(?:A\.?F\.?C\.?|F\.?C\.?|P\.?F\.?C\.?|R\.?S\.?C\.?)\s+/i, "")
+    .replace(/\s+(?:A\.?F\.?C\.?|F\.?C\.?|P\.?F\.?C\.?)$/i, "")
+    .trim();
+  var key = cleaned.toLowerCase();
+  return CLUB_OPPONENT_ALIASES[key] || cleaned;
+}
+
+function normalizeCompetitionName(rawComp) {
+  var s = String(rawComp || "").trim();
+  var lower = s.toLowerCase();
+  if (!s) return "Premier League";
+  if (lower.indexOf("premier league") !== -1 || lower.indexOf("eng.1") !== -1) return "Premier League";
+  if (lower.indexOf("fa cup") !== -1 || lower.indexOf("eng.fa") !== -1) return "FA Cup";
+  if (lower.indexOf("carabao") !== -1 || lower.indexOf("efl cup") !== -1 || lower.indexOf("league cup") !== -1 || lower.indexOf("eng.league_cup") !== -1) return "EFL Cup";
+  if (lower.indexOf("europa league") !== -1 || lower.indexOf("uefa.europa") !== -1) return "UEFA Europa League";
+  return s;
+}
+
+function isSameClubName(nameA, nameB) {
+  if (!nameA || !nameB) return false;
+  return normalizeClubOpponentName(nameA).toLowerCase() === normalizeClubOpponentName(nameB).toLowerCase();
+}
+
+function getHomeMatchTimestamp(match) {
+  if (!match) return NaN;
+  var iso = match.kickoffIso || match.dateTime;
+  if (iso) {
+    var ts = new Date(iso).getTime();
+    if (!isNaN(ts)) return ts;
+  }
+  if (match.date) {
+    var cleanedDate = String(match.date).replace(/^[A-Za-z]{3},?\s+/, "").trim();
+    var combined = cleanedDate + (match.time ? (" " + match.time) : " 15:00");
+    var parsed = new Date(combined).getTime();
+    if (!isNaN(parsed)) return parsed;
+  }
+  return NaN;
+}
+
+function isHomeMatchUpcoming(match, nowMs) {
+  var cutoff = (typeof nowMs === "number" ? nowMs : Date.now()) - (3 * 60 * 60 * 1000);
+  var ts = getHomeMatchTimestamp(match);
+  if (isNaN(ts)) return true;
+  return ts >= cutoff;
+}
+
+function getUpcomingHomeMatches() {
+  var list = (appState && Array.isArray(appState.homeMatches)) ? appState.homeMatches : [];
+  return list
+    .filter(function(m) { return isHomeMatchUpcoming(m); })
+    .sort(function(a, b) {
+      var ta = getHomeMatchTimestamp(a);
+      var tb = getHomeMatchTimestamp(b);
+      if (isNaN(ta) && isNaN(tb)) return 0;
+      if (isNaN(ta)) return 1;
+      if (isNaN(tb)) return -1;
+      return ta - tb;
+    });
+}
+
+function areHomeMatchesEquivalent(matchA, matchB) {
+  if (!matchA || !matchB) return false;
+  if (!isSameClubName(matchA.opponent, matchB.opponent)) return false;
+
+  var compA = normalizeCompetitionName(matchA.competition);
+  var compB = normalizeCompetitionName(matchB.competition);
+  if (compA === compB) return true;
+
+  var tsA = getHomeMatchTimestamp(matchA);
+  var tsB = getHomeMatchTimestamp(matchB);
+  var fourteenDaysMs = 14 * 24 * 60 * 60 * 1000;
+  return !isNaN(tsA) && !isNaN(tsB) && Math.abs(tsA - tsB) <= fourteenDaysMs;
+}
+
+function createDefaultHomeMatchBuses(competition) {
+  return [
+    {
+      busId: 1,
+      title: "Bus 1 (Main Village Route)",
+      subtitle: "Official Branch Travel • " + (competition || "Premier League"),
+      capacity: 53,
+      adultFare: 12.00,
+      juniorFare: 8.00,
+      isFreeBus: false,
+      stops: JSON.parse(JSON.stringify(DEFAULT_STOPS))
+    }
+  ];
+}
+
 function formatFixtureRecord(raw) {
-  var dt = new Date(raw.dateTime);
-  var dateStr = dt.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "Europe/London" });
-  var shortDateStr = dt.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "Europe/London" });
-  var timeStr = dt.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Europe/London" });
+  var iso = raw.kickoffIso || raw.dateTime;
+  var dt = new Date(iso);
+  var dateStr = raw.dateDisplay || dt.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "Europe/London" }).replace(/,/g, "");
+  var shortDateStr = dt.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "Europe/London" }).replace(/,/g, "");
+  var timeStr = raw.timeDisplay || dt.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Europe/London" });
 
   return {
     id: raw.id,
-    opponent: raw.opponent,
-    type: raw.type,
-    competition: raw.competition || "Premier League",
-    venue: raw.venue || (raw.type === "HOME" ? "Stadium of Light" : raw.opponent + " Stadium"),
+    opponent: normalizeClubOpponentName(raw.opponent),
+    type: raw.type || "HOME",
+    competition: normalizeCompetitionName(raw.competition || "Premier League"),
+    venue: raw.venue || ((raw.type || "HOME") === "HOME" ? "Stadium of Light" : normalizeClubOpponentName(raw.opponent) + " Stadium"),
     city: raw.city || "",
     country: raw.country || "",
     date: dateStr,
     dateDisplay: shortDateStr + " • " + timeStr,
     time: timeStr,
     kickoffTime: timeStr,
-    dateTime: raw.dateTime,
+    kickoffIso: iso,
+    dateTime: iso,
     timestamp: dt.getTime(),
-    coordinates: raw.coords || null
+    coordinates: raw.coords || ((raw.type || "HOME") === "HOME" ? { lat: 54.9146, lon: -1.3882 } : null)
   };
 }
 
@@ -145,53 +314,139 @@ function buildBaselineSchedule() {
     .sort(function(a, b) { return a.timestamp - b.timestamp; });
 }
 
-// Always uses your custom DEFAULT_STOPS array for initial bus stops
-// Helper: Match club names across feeds (e.g. "Tottenham" vs "Tottenham Hotspur")
-function isSameClubName(nameA, nameB) {
-  if (!nameA || !nameB) return false;
-  var clean = function(s) {
-    return s.toLowerCase()
-      .replace(/united|utd|city|hotspur|albion|wanderers|town|athletic|fc|afc|pfc|r\.s\.c\.|białystok|bialystok/g, "")
-      .replace(/[^a-z0-9]/g, "")
-      .trim();
+// Deduplicate existing homeMatches & merge incoming fixtures.json entries without losing any member bus bookings
+function deduplicateAndMergeHomeMatches(existingMatches, incomingFixtures, bookingsRef) {
+  var bookings = Array.isArray(bookingsRef) ? bookingsRef : ((typeof appState !== "undefined" && appState && Array.isArray(appState.bookings)) ? appState.bookings : []);
+  var countBookingsForMatch = function(matchId) {
+    return bookings.filter(function(b) { return b && String(b.matchId) === String(matchId); }).length;
   };
-  var a = clean(nameA);
-  var b = clean(nameB);
-  return a === b || a.indexOf(b) !== -1 || b.indexOf(a) !== -1;
-}
+  var repointBookings = function(fromId, toId) {
+    if (!fromId || !toId || String(fromId) === String(toId)) return;
+    bookings.forEach(function(b) {
+      if (b && String(b.matchId) === String(fromId)) {
+        b.matchId = toId;
+      }
+    });
+    if (typeof appState !== "undefined" && appState && String(appState.selectedHomeMatchId) === String(fromId)) {
+      appState.selectedHomeMatchId = toId;
+    }
+  };
 
-// Always uses your custom DEFAULT_STOPS array and preserves buses even if match date moves
-function buildHomeMatchesFromMaster(masterList, existingHome) {
-  var homeFixes = masterList.filter(function(f) { return f.type === "HOME"; });
-  return homeFixes.map(function(hf, idx) {
-    var prev = (existingHome || []).find(function(eh) {
-      return String(eh.id) === String(hf.id) ||
-             (isSameClubName(eh.opponent, hf.opponent) && (eh.competition || "") === (hf.competition || ""));
+  // Step 1: Collapse any existing duplicates in appState.homeMatches, keeping bookings & open status
+  var merged = [];
+  (existingMatches || []).forEach(function(rawMatch) {
+    if (!rawMatch || !rawMatch.opponent) return;
+    var normalized = Object.assign({}, rawMatch, {
+      opponent: normalizeClubOpponentName(rawMatch.opponent),
+      competition: normalizeCompetitionName(rawMatch.competition),
+      kickoffIso: rawMatch.kickoffIso || rawMatch.dateTime || null,
+      dateTime: rawMatch.dateTime || rawMatch.kickoffIso || null,
+      venue: rawMatch.venue || "Stadium of Light"
+    });
+    if (!normalized.buses || normalized.buses.length === 0) {
+      normalized.buses = createDefaultHomeMatchBuses(normalized.competition);
+    }
+
+    var existingIdx = merged.findIndex(function(kept) {
+      return String(kept.id) === String(normalized.id) || areHomeMatchesEquivalent(kept, normalized);
     });
 
-    return {
-      id: prev ? prev.id : hf.id,
-      opponent: hf.opponent,
-      date: hf.date,
-      time: hf.time,
-      dateTime: hf.dateTime,
-      venue: hf.venue,
-      competition: hf.competition,
-      bookingStatus: prev ? prev.bookingStatus : (idx === 0 ? "open" : "draft"),
-      buses: (prev && prev.buses && prev.buses.length > 0) ? prev.buses : [
-        {
-          busId: 1,
-          title: "Bus 1 (Main Village Route)",
-          subtitle: "Official Branch Travel • " + hf.competition,
-          capacity: 53,
-          adultFare: 12.00,
-          juniorFare: 8.00,
-          isFreeBus: false,
-          stops: JSON.parse(JSON.stringify(DEFAULT_STOPS))
-        }
-      ]
-    };
+    if (existingIdx === -1) {
+      merged.push(normalized);
+      return;
+    }
+
+    var kept = merged[existingIdx];
+    var keptBookings = countBookingsForMatch(kept.id);
+    var dupBookings = countBookingsForMatch(normalized.id);
+
+    // Prefer keeping the ID that has bookings attached (or "open" status)
+    var primary = kept;
+    var secondary = normalized;
+    if ((dupBookings > keptBookings) || (dupBookings === keptBookings && normalized.bookingStatus === "open" && kept.bookingStatus !== "open")) {
+      primary = normalized;
+      secondary = kept;
+      merged[existingIdx] = primary;
+    }
+
+    repointBookings(secondary.id, primary.id);
+
+    if (secondary.bookingStatus === "open") {
+      primary.bookingStatus = "open";
+    }
+    if ((!primary.buses || primary.buses.length === 0) && secondary.buses && secondary.buses.length > 0) {
+      primary.buses = secondary.buses;
+    } else if (secondary.buses && secondary.buses.length > (primary.buses ? primary.buses.length : 0)) {
+      primary.buses = secondary.buses;
+    }
+    if (!primary.kickoffIso && secondary.kickoffIso) {
+      primary.kickoffIso = secondary.kickoffIso;
+      primary.dateTime = secondary.kickoffIso;
+      primary.date = secondary.date || primary.date;
+      primary.time = secondary.time || primary.time;
+    }
   });
+
+  // Step 2: Merge incoming fixtures.json entries in-place (preserving IDs, buses, bookingStatus & member bookings)
+  (incomingFixtures || []).forEach(function(incRaw) {
+    if (!incRaw || !incRaw.opponent) return;
+    var inc = formatFixtureRecord(Object.assign({ type: "HOME" }, incRaw));
+
+    var matchIdx = merged.findIndex(function(existing) {
+      return String(existing.id) === String(inc.id) || areHomeMatchesEquivalent(existing, inc);
+    });
+
+    if (matchIdx !== -1) {
+      var target = merged[matchIdx];
+      target.opponent = inc.opponent;
+      target.competition = inc.competition;
+      target.kickoffIso = inc.kickoffIso;
+      target.dateTime = inc.dateTime;
+      target.date = incRaw.dateDisplay || inc.date;
+      target.time = incRaw.timeDisplay || inc.time;
+      target.venue = inc.venue || target.venue || "Stadium of Light";
+      if (!target.buses || target.buses.length === 0) {
+        target.buses = createDefaultHomeMatchBuses(target.competition);
+      }
+    } else {
+      merged.push({
+        id: inc.id,
+        opponent: inc.opponent,
+        date: incRaw.dateDisplay || inc.date,
+        time: incRaw.timeDisplay || inc.time,
+        kickoffIso: inc.kickoffIso,
+        dateTime: inc.dateTime,
+        venue: inc.venue || "Stadium of Light",
+        competition: inc.competition,
+        bookingStatus: "draft",
+        buses: createDefaultHomeMatchBuses(inc.competition)
+      });
+    }
+  });
+
+  // Sort chronologically while keeping archived past fixtures intact for admin records
+  merged.sort(function(a, b) {
+    var ta = getHomeMatchTimestamp(a);
+    var tb = getHomeMatchTimestamp(b);
+    if (isNaN(ta) && isNaN(tb)) return 0;
+    if (isNaN(ta)) return 1;
+    if (isNaN(tb)) return -1;
+    return ta - tb;
+  });
+
+  // Ensure at least the next upcoming match is open if no upcoming match is currently open
+  var upcoming = merged.filter(function(m) { return isHomeMatchUpcoming(m); });
+  if (upcoming.length > 0 && !upcoming.some(function(m) { return m.bookingStatus === "open"; })) {
+    upcoming[0].bookingStatus = "open";
+  }
+
+  return merged;
+}
+
+// Always uses your custom DEFAULT_STOPS array and preserves buses & bookings even if match date moves
+function buildHomeMatchesFromMaster(masterList, existingHome) {
+  var homeFixes = (masterList || []).filter(function(f) { return f.type === "HOME"; });
+  return deduplicateAndMergeHomeMatches(existingHome || [], homeFixes);
 }
 
 function buildAwayFixturesFromMaster(masterList, existingAway) {
@@ -199,19 +454,19 @@ function buildAwayFixturesFromMaster(masterList, existingAway) {
   return awayFixes.map(function(af) {
     var prevA = (existingAway || []).find(function(ea) {
       return String(ea.id) === String(af.id) ||
-             (isSameClubName(ea.opponent, af.opponent) && (ea.competition || "") === (af.competition || ""));
+             (isSameClubName(ea.opponent, af.opponent) && normalizeCompetitionName(ea.competition) === normalizeCompetitionName(af.competition));
     });
 
     return {
       id: prevA ? prevA.id : af.id,
-      opponent: af.opponent,
+      opponent: normalizeClubOpponentName(af.opponent),
       date: af.date,
       time: af.time,
       dateTime: af.dateTime,
       venue: af.venue,
       city: af.city,
       country: af.country,
-      competition: af.competition,
+      competition: normalizeCompetitionName(af.competition),
       allocation: prevA ? prevA.allocation : 25,
       status: prevA ? prevA.status : "Open"
     };
@@ -222,125 +477,61 @@ var INITIAL_MASTER_FIXTURES = buildBaselineSchedule();
 var SEASON_HOME_MATCHES = buildHomeMatchesFromMaster(INITIAL_MASTER_FIXTURES, JSON.parse(localStorage.getItem("coxhoe_home_matches_v23") || "[]"));
 var SEASON_AWAY_FIXTURES = buildAwayFixturesFromMaster(INITIAL_MASTER_FIXTURES, JSON.parse(localStorage.getItem("coxhoe_away_fixtures_v23") || "[]"));
 
-// Live SAFC Multi-Competition Sync (Auto-updates TV Date/Time Reschedules & New Cup Draws)
+// Auto-Sync Sunderland AFC Home Fixtures from ./fixtures.json (populated daily by GitHub Actions)
 window.syncLiveSAFCFixtures = async function() {
-  var rawEvents = [];
+  var incomingHomeFixtures = [];
 
-  var espnEndpoints = [
-    { url: "https://site.api.espn.com/apis/site/v2/sports/soccer/all/teams/366/schedule?fixture=true", label: null },
-    { url: "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/teams/366/schedule?fixture=true", label: "Premier League" },
-    { url: "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.europa/teams/366/schedule?fixture=true", label: "UEFA Europa League" },
-    { url: "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.fa/teams/366/schedule?fixture=true", label: "FA Cup" },
-    { url: "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.league_cup/teams/366/schedule?fixture=true", label: "EFL Cup" }
-  ];
-
-  for (var i = 0; i < espnEndpoints.length; i++) {
-    try {
-      var res = await fetch(espnEndpoints[i].url);
-      if (res.ok) {
-        var data = await res.json();
-        if (data && Array.isArray(data.events)) {
-          data.events.forEach(function(ev) {
-            if (!ev._fallbackLeagueLabel && espnEndpoints[i].label) {
-              ev._fallbackLeagueLabel = espnEndpoints[i].label;
-            }
-            rawEvents.push(ev);
-          });
-        }
+  try {
+    var res = await fetch("./fixtures.json?t=" + Date.now(), { cache: "no-store" });
+    if (res && res.ok) {
+      var data = await res.json();
+      if (Array.isArray(data)) {
+        incomingHomeFixtures = data;
+      } else if (data && Array.isArray(data.fixtures)) {
+        incomingHomeFixtures = data.fixtures;
       }
-    } catch (e) {}
-  }
-
-  var parsedFixtures = buildBaselineSchedule();
-  var nowMinus3Hours = Date.now() - (3 * 60 * 60 * 1000);
-
-  if (rawEvents.length > 0) {
-    rawEvents.forEach(function(ev) {
-      var eventTime = new Date(ev.date).getTime();
-      if (isNaN(eventTime) || eventTime < nowMinus3Hours) return;
-
-      var comp = (ev.competitions && ev.competitions[0]) ? ev.competitions[0] : null;
-      if (!comp || !comp.competitors) return;
-
-      var safcComp = comp.competitors.find(function(c) {
-        return (c.team && String(c.team.id) === "366") || (c.team && c.team.displayName && c.team.displayName.toLowerCase().indexOf("sunderland") !== -1);
-      });
-      var oppComp = comp.competitors.find(function(c) { return c !== safcComp; });
-      if (!safcComp || !oppComp) return;
-
-      var isHome = (safcComp.homeAway === "home");
-      var matchType = isHome ? "HOME" : "AWAY";
-      var oppName = oppComp.team.shortDisplayName || oppComp.team.displayName || oppComp.team.name || "Opponent";
-      var venueObj = comp.venue || {};
-      var venueName = venueObj.fullName || (isHome ? "Stadium of Light" : oppName + " Stadium");
-      var cityName = (venueObj.address && venueObj.address.city) ? venueObj.address.city : "";
-      var countryName = (venueObj.address && venueObj.address.country) ? venueObj.address.country : "";
-
-      var leagueName = ev._fallbackLeagueLabel || "Premier League";
-      if (ev.league && ev.league.name) leagueName = ev.league.name;
-      else if (comp.notes && comp.notes[0] && comp.notes[0].headline) leagueName = comp.notes[0].headline;
-
-      var liveFormatted = formatFixtureRecord({
-        id: (isHome ? "H-" : "A-") + ev.id,
-        opponent: oppName,
-        type: matchType,
-        competition: leagueName,
-        venue: venueName,
-        city: cityName,
-        country: countryName,
-        dateTime: ev.date
-      });
-
-      // Check if this fixture is already in the baseline (by Opponent + Home/Away + Competition)
-      var existingIdx = parsedFixtures.findIndex(function(bf) {
-        var sameType = bf.type === matchType;
-        var sameClub = isSameClubName(bf.opponent, oppName);
-        var isLeagueBoth = bf.competition.indexOf("Premier") !== -1 && leagueName.indexOf("Premier") !== -1;
-        var isEuropaBoth = bf.competition.indexOf("Europa") !== -1 && leagueName.indexOf("Europa") !== -1;
-        var isEflBoth = bf.competition.indexOf("EFL") !== -1 && leagueName.indexOf("EFL") !== -1;
-        var sameComp = isLeagueBoth || isEuropaBoth || isEflBoth || bf.competition === leagueName;
-        return sameType && sameClub && sameComp;
-      });
-
-      if (existingIdx !== -1) {
-        // TV Reschedule or Time Change: Overwrite date & time in-place while keeping original ID & coords
-        var orig = parsedFixtures[existingIdx];
-        liveFormatted.id = orig.id;
-        liveFormatted.coordinates = orig.coordinates;
-        parsedFixtures[existingIdx] = liveFormatted;
-      } else {
-        // Brand-new cup tie or knockout round draw: Add to schedule
-        parsedFixtures.push(liveFormatted);
-      }
-    });
-  }
-
-  // Sort chronologically after applying any date/time moves
-  parsedFixtures.sort(function(a, b) { return a.timestamp - b.timestamp; });
-
-  // Geocode any newly drawn away/cup venues automatically
-  for (var g = 0; g < Math.min(3, parsedFixtures.length); g++) {
-    if (!parsedFixtures[g].coordinates) {
-      parsedFixtures[g].coordinates = await resolveDynamicVenueCoords(
-        parsedFixtures[g].venue,
-        parsedFixtures[g].city,
-        parsedFixtures[g].country,
-        parsedFixtures[g].opponent
-      );
     }
+  } catch (err) {
+    console.warn("Offline or unavailable fixtures.json — using existing appState fixtures:", err);
   }
 
-  appState.masterFixtures = parsedFixtures;
-  appState.homeMatches = buildHomeMatchesFromMaster(parsedFixtures, appState.homeMatches);
-  appState.awayFixtures = buildAwayFixturesFromMaster(parsedFixtures, appState.awayFixtures);
+  // Always run deduplication & merge (even offline) so any legacy duplicates are merged without losing bookings
+  appState.homeMatches = deduplicateAndMergeHomeMatches(appState.homeMatches || [], incomingHomeFixtures, appState.bookings);
 
-  if (appState.homeMatches.length > 0) {
-    var firstHomeId = appState.homeMatches[0].id;
-    var validHomeSel = appState.homeMatches.some(function(m) { return String(m.id) === String(appState.selectedHomeMatchId); });
-    if (!validHomeSel) appState.selectedHomeMatchId = firstHomeId;
+  // Keep masterFixtures aligned with upcoming away baseline + synced upcoming home fixtures for the HUD spotlight
+  var baselineAway = buildBaselineSchedule().filter(function(f) { return f.type === "AWAY"; });
+  var upcomingHomeMaster = getUpcomingHomeMatches().map(function(hm) {
+    return formatFixtureRecord({
+      id: hm.id,
+      opponent: hm.opponent,
+      type: "HOME",
+      competition: hm.competition,
+      venue: hm.venue || "Stadium of Light",
+      city: "Sunderland",
+      country: "UK",
+      kickoffIso: hm.kickoffIso || hm.dateTime,
+      dateTime: hm.dateTime || hm.kickoffIso,
+      dateDisplay: hm.date,
+      timeDisplay: hm.time,
+      coords: { lat: 54.9146, lon: -1.3882 }
+    });
+  });
+
+  appState.masterFixtures = baselineAway.concat(upcomingHomeMaster).sort(function(a, b) {
+    return (a.timestamp || 0) - (b.timestamp || 0);
+  });
+  appState.awayFixtures = buildAwayFixturesFromMaster(appState.masterFixtures, appState.awayFixtures);
+
+  var upcomingHome = getUpcomingHomeMatches();
+  if (upcomingHome.length > 0) {
+    var validHomeSel = upcomingHome.some(function(m) { return String(m.id) === String(appState.selectedHomeMatchId); });
+    if (!validHomeSel) appState.selectedHomeMatchId = upcomingHome[0].id;
   }
 
-  saveState();
+  saveLocalCacheOnly();
+  if (appState.currentUser) {
+    saveState();
+  }
   window.refreshAllViews();
 };
 
@@ -725,6 +916,16 @@ function applyIncomingCloudState(stateData, forceApply) {
       appState[k] = stateData[k];
     }
   });
+
+  // Clean up any legacy duplicate homeMatches from cloud state while preserving all bookings
+  if (Array.isArray(appState.homeMatches) && typeof deduplicateAndMergeHomeMatches === "function") {
+    appState.homeMatches = deduplicateAndMergeHomeMatches(appState.homeMatches, [], appState.bookings);
+    var upcomingCloudHome = getUpcomingHomeMatches();
+    if (upcomingCloudHome.length > 0) {
+      var hasValidSel = upcomingCloudHome.some(function(m) { return String(m.id) === String(appState.selectedHomeMatchId); });
+      if (!hasValidSel) appState.selectedHomeMatchId = upcomingCloudHome[0].id;
+    }
+  }
 
   // Remove any locally selected football team IDs that were just claimed by another user
   if (Array.isArray(window._selectedFootballTeamIds) && Array.isArray(appState.footballCard)) {
@@ -2662,17 +2863,42 @@ window.renderAdminBusesTool = function() {
 
   var currentVal = matchSelect.value || appState.selectedHomeMatchId;
   matchSelect.innerHTML = "";
-  appState.homeMatches.forEach(function(m) {
+
+  var upcomingMatches = getUpcomingHomeMatches();
+  var archivedMatches = (appState.homeMatches || []).filter(function(m) { return !isHomeMatchUpcoming(m); });
+
+  var appendMatchOption = function(parentEl, m, isArchived) {
     var opt = document.createElement("option");
     opt.value = m.id;
-    var statusTag = (m.bookingStatus === "open") ? "🟢 Open" : "⚪ Draft";
-    opt.textContent = m.opponent + " (H) • " + m.date + " [" + statusTag + "]";
+    var statusTag = isArchived ? "📦 Archived" : ((m.bookingStatus === "open") ? "🟢 Open" : "⚪ Draft");
+    var compTag = m.competition ? (" • " + m.competition) : "";
+    opt.textContent = m.opponent + " (H)" + compTag + " • " + m.date + " [" + statusTag + "]";
     if (String(m.id) === String(currentVal)) opt.selected = true;
-    matchSelect.appendChild(opt);
-  });
+    parentEl.appendChild(opt);
+  };
 
-  if (!matchSelect.value && appState.homeMatches.length > 0) matchSelect.value = appState.homeMatches[0].id;
-  var selectedMatch = appState.homeMatches.find(function(m) { return String(m.id) === String(matchSelect.value); }) || appState.homeMatches[0];
+  if (upcomingMatches.length > 0) {
+    var upGroup = document.createElement("optgroup");
+    upGroup.label = "Upcoming Home Fixtures";
+    upcomingMatches.forEach(function(m) { appendMatchOption(upGroup, m, false); });
+    matchSelect.appendChild(upGroup);
+  }
+
+  if (archivedMatches.length > 0) {
+    var archGroup = document.createElement("optgroup");
+    archGroup.label = "Archived Past Fixtures (Records)";
+    archivedMatches.slice().reverse().forEach(function(m) { appendMatchOption(archGroup, m, true); });
+    matchSelect.appendChild(archGroup);
+  }
+
+  if (!matchSelect.value && upcomingMatches.length > 0) matchSelect.value = upcomingMatches[0].id;
+  else if (!matchSelect.value && (appState.homeMatches || []).length > 0) matchSelect.value = appState.homeMatches[0].id;
+
+  var selectedMatch = (appState.homeMatches || []).find(function(m) { return String(m.id) === String(matchSelect.value); }) || upcomingMatches[0] || (appState.homeMatches || [])[0];
+  if (!selectedMatch) {
+    busesContainer.innerHTML = "<p class='text-xs text-muted'>No home fixtures available.</p>";
+    return;
+  }
 
   busesContainer.innerHTML = "";
   if (!selectedMatch.buses || selectedMatch.buses.length === 0) {
@@ -4739,15 +4965,20 @@ window.renderHUDView = function() {
   }
 
 // 3 & 4. Unified Next Match Spotlight (Home vs. Away Split)
-var activeMatch = (appState.homeMatches || []).find(function(m) { return String(m.id) === String(appState.selectedHomeMatchId); }) || appState.homeMatches[0];
-var masterList = appState.masterFixtures || [];
+var upcomingHudHome = getUpcomingHomeMatches();
+var activeMatch = upcomingHudHome.find(function(m) { return String(m.id) === String(appState.selectedHomeMatchId); }) || upcomingHudHome[0] || (appState.homeMatches || [])[0];
+var hudCutoffMs = Date.now() - (3 * 60 * 60 * 1000);
+var masterList = (appState.masterFixtures || []).filter(function(f) {
+  var ts = f.timestamp || (f.dateTime ? new Date(f.dateTime).getTime() : NaN);
+  return isNaN(ts) || ts >= hudCutoffMs;
+});
 var nextFixture = masterList.length > 0 ? masterList[0] : (activeMatch ? {
   id: activeMatch.id,
   opponent: activeMatch.opponent,
   type: "HOME",
   competition: activeMatch.competition || "Premier League",
   venue: activeMatch.venue || "Stadium of Light",
-  dateTime: activeMatch.dateTime || "2026-11-21T15:00:00Z",
+  dateTime: activeMatch.kickoffIso || activeMatch.dateTime || "2027-01-02T15:00:00Z",
   dateDisplay: (activeMatch.date || "") + " • " + (activeMatch.time || "15:00"),
   kickoffTime: activeMatch.time || "15:00",
   coordinates: { lat: 54.9146, lon: -1.3882 }
@@ -5074,7 +5305,8 @@ function isPassengerBookedOnMatch(matchId, personName) {
 
 function initBookingParty() {
   var user = getCurrentUserRecord();
-  var activeMatch = (appState.homeMatches || []).find(function(m) { return String(m.id) === String(appState.selectedHomeMatchId); }) || appState.homeMatches[0];
+  var upcomingMatches = getUpcomingHomeMatches();
+  var activeMatch = upcomingMatches.find(function(m) { return String(m.id) === String(appState.selectedHomeMatchId); }) || upcomingMatches[0];
   if (!activeMatch) return;
 
   var leadAlreadyBooked = isPassengerBookedOnMatch(activeMatch.id, user.name);
@@ -5108,26 +5340,43 @@ function initBookingParty() {
 
 function renderBusBookingView() {
   var fixSelect = document.getElementById("member-home-fixture-select");
-  var activeMatch = (appState.homeMatches || []).find(function(m) { return String(m.id) === String(appState.selectedHomeMatchId); }) || appState.homeMatches[0];
+  var upcomingMatches = getUpcomingHomeMatches();
+  var activeMatch = upcomingMatches.find(function(m) { return String(m.id) === String(appState.selectedHomeMatchId); }) || upcomingMatches[0] || null;
 
-  if (fixSelect && appState.homeMatches && appState.homeMatches.length > 0) {
-    var curVal = activeMatch ? activeMatch.id : appState.homeMatches[0].id;
+  if (activeMatch && String(appState.selectedHomeMatchId) !== String(activeMatch.id)) {
+    appState.selectedHomeMatchId = activeMatch.id;
+  }
+
+  if (fixSelect) {
     fixSelect.innerHTML = "";
-    appState.homeMatches.forEach(function(m) {
-      var opt = document.createElement("option");
-      opt.value = m.id;
-      var tag = (m.bookingStatus === "open") ? "🟢 Open" : "⚪ Draft";
-      opt.textContent = m.opponent + " (H) • " + m.date + " [" + tag + "]";
-      if (String(m.id) === String(curVal)) opt.selected = true;
-      fixSelect.appendChild(opt);
-    });
+    if (upcomingMatches.length > 0) {
+      var curVal = activeMatch ? activeMatch.id : upcomingMatches[0].id;
+      upcomingMatches.forEach(function(m) {
+        var opt = document.createElement("option");
+        opt.value = m.id;
+        var tag = (m.bookingStatus === "open") ? "🟢 Open" : "⚪ Draft";
+        var compLabel = (m.competition && m.competition !== "Premier League") ? (" • " + m.competition) : "";
+        opt.textContent = m.opponent + " (H)" + compLabel + " • " + m.date + " [" + tag + "]";
+        if (String(m.id) === String(curVal)) opt.selected = true;
+        fixSelect.appendChild(opt);
+      });
+    } else {
+      var emptyOpt = document.createElement("option");
+      emptyOpt.value = "";
+      emptyOpt.textContent = "No upcoming home fixtures scheduled";
+      emptyOpt.disabled = true;
+      emptyOpt.selected = true;
+      fixSelect.appendChild(emptyOpt);
+    }
   }
 
   var draftNotice = document.getElementById("travel-draft-notice");
   var activeControls = document.getElementById("travel-active-booking-controls");
   var titleElem = document.getElementById("travel-coach-title");
 
-  if (titleElem && activeMatch) titleElem.textContent = "Sunderland vs " + activeMatch.opponent;
+  if (titleElem) {
+    titleElem.textContent = activeMatch ? ("Sunderland vs " + activeMatch.opponent) : "No Upcoming Home Fixtures";
+  }
 
   if (activeMatch && activeMatch.bookingStatus === "open") {
     if (draftNotice) draftNotice.style.display = "none";
@@ -5178,7 +5427,8 @@ window.handleMemberFixtureSelect = function(matchId) {
 };
 
 window.updateBookingCoachUI = function() {
-  var activeMatch = (appState.homeMatches || []).find(function(m) { return String(m.id) === String(appState.selectedHomeMatchId); }) || appState.homeMatches[0];
+  var upcomingMatches = getUpcomingHomeMatches();
+  var activeMatch = upcomingMatches.find(function(m) { return String(m.id) === String(appState.selectedHomeMatchId); }) || upcomingMatches[0];
   if (!activeMatch) return;
   var buses = activeMatch.buses || [];
 

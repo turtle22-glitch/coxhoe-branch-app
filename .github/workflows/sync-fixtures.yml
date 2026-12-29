@@ -1,0 +1,36 @@
+name: Sync Sunderland AFC Home Fixtures
+
+on:
+  schedule:
+    - cron: '0 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync-fixtures:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Fetch and normalize Sunderland AFC home fixtures
+        run: node scripts/fetch-fixtures.mjs
+
+      - name: Commit and push updated fixtures.json
+        run: |
+          if git diff --quiet -- fixtures.json && [ -z "$(git ls-files --others --exclude-standard fixtures.json)" ]; then
+            echo "No changes to fixtures.json"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add fixtures.json
+          git commit -m "chore: sync Sunderland AFC home fixtures"
+          git push
