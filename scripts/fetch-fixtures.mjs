@@ -2,8 +2,10 @@
 /**
  * Fetches upcoming Sunderland AFC Home AND Away fixtures across all competitions
  * (Premier League, FA Cup, EFL Cup, UEFA Europa League) from ESPN's free
- * public soccer schedule API, normalizes opponent/competition names,
- * deduplicates overlapping feeds, and writes a sorted fixtures.json file.
+ * public soccer APIs (both team schedule endpoints AND competition scoreboard /
+ * calendar endpoints, because ESPN's cup team-schedule feeds often omit cup ties),
+ * normalizes opponent/competition names, deduplicates overlapping feeds,
+ * and writes a sorted fixtures.json file.
  */
 
 import fs from 'node:fs';
@@ -18,27 +20,37 @@ const OUTPUT_PATH = path.join(REPO_ROOT, 'fixtures.json');
 const SAFC_ESPN_TEAM_ID = '366';
 const THREE_HOURS_MS = 3 * 60 * 60 * 1000;
 const FOURTEEN_DAYS_MS = 14 * 24 * 60 * 60 * 1000;
+const ONE_DAY_MS = 24 * 60 * 60 * 1000;
+
+export const COMPETITION_FEEDS = [
+  { slug: 'eng.1', competition: 'Premier League', isCup: false },
+  { slug: 'eng.fa', competition: 'FA Cup', isCup: true },
+  { slug: 'eng.league_cup', competition: 'EFL Cup', isCup: true },
+  { slug: 'uefa.europa', competition: 'UEFA Europa League', isCup: true }
+];
 
 export const ESPN_ENDPOINTS = [
-  {
-    url: `https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/teams/${SAFC_ESPN_TEAM_ID}/schedule?fixture=true`,
-    fallbackCompetition: 'Premier League'
-  },
-  {
-    url: `https://site.api.espn.com/apis/site/v2/sports/soccer/eng.fa/teams/${SAFC_ESPN_TEAM_ID}/schedule?fixture=true`,
-    fallbackCompetition: 'FA Cup'
-  },
-  {
-    url: `https://site.api.espn.com/apis/site/v2/sports/soccer/eng.league_cup/teams/${SAFC_ESPN_TEAM_ID}/schedule?fixture=true`,
-    fallbackCompetition: 'EFL Cup'
-  },
-  {
-    url: `https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.europa/teams/${SAFC_ESPN_TEAM_ID}/schedule?fixture=true`,
-    fallbackCompetition: 'UEFA Europa League'
-  },
+  ...COMPETITION_FEEDS.flatMap((feed) => [
+    {
+      url: `https://site.api.espn.com/apis/site/v2/sports/soccer/${feed.slug}/teams/${SAFC_ESPN_TEAM_ID}/schedule?fixture=true`,
+      fallbackCompetition: feed.competition,
+      slug: feed.slug
+    },
+    {
+      url: `https://site.api.espn.com/apis/site/v2/sports/soccer/${feed.slug}/teams/${SAFC_ESPN_TEAM_ID}/schedule`,
+      fallbackCompetition: feed.competition,
+      slug: feed.slug
+    }
+  ]),
   {
     url: `https://site.api.espn.com/apis/site/v2/sports/soccer/all/teams/${SAFC_ESPN_TEAM_ID}/schedule?fixture=true`,
-    fallbackCompetition: null
+    fallbackCompetition: null,
+    slug: 'all'
+  },
+  {
+    url: `https://site.api.espn.com/apis/site/v2/sports/soccer/all/teams/${SAFC_ESPN_TEAM_ID}/schedule`,
+    fallbackCompetition: null,
+    slug: 'all'
   }
 ];
 
@@ -141,6 +153,65 @@ export function normalizeCompetitionName(rawComp) {
   return s;
 }
 
+export function formatYmd(dateObj) {
+  const y = dateObj.getUTCFullYear();
+  const m = String(dateObj.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(dateObj.getUTCDate()).padStart(2, '0');
+  return `${y}${m}${d}`;
+}
+
+/**
+ * Extracts upcoming YYYYMMDD matchday dates from an ESPN scoreboard payload's
+ * leagues[0].calendar array (handles ISO strings, YYYYMMDD strings, or objects).
+ */
+export function extractCalendarDates(scoreboardData, nowMs = Date.now(), maxDaysAhead = 180) {
+  const calendar = scoreboardData?.leagues?.[0]?.calendar;
+  if (!Array.isArray(calendar)) return [];
+
+  const minMs = nowMs - ONE_DAY_MS;
+  const maxMs = nowMs + maxDaysAhead * ONE_DAY_MS;
+  const ymdSet = new Set();
+
+  for (const entry of calendar) {
+    const raw = typeof entry === 'string'
+      ? entry
+      : (entry?.startDate || entry?.value || entry?.date || '');
+    if (!raw) continue;
+
+    let dt = null;
+    if (/^\d{8}$/.test(raw)) {
+      dt = new Date(`${raw.slice(0, 4)}-${raw.slice(4, 6)}-${raw.slice(6, 8)}T12:00:00Z`);
+    } else {
+      dt = new Date(raw);
+    }
+    if (!dt || Number.isNaN(dt.getTime())) continue;
+    const ts = dt.getTime();
+    if (ts >= minMs && ts <= maxMs) {
+      ymdSet.add(formatYmd(dt));
+    }
+  }
+
+  return Array.from(ymdSet).sort();
+}
+
+/**
+ * Builds monthly / 60-day scoreboard date-range URLs for a competition slug
+ * so cup rounds (FA Cup, EFL Cup, Europa League) are fetched reliably even
+ * when ESPN's team-schedule endpoint omits cup fixtures.
+ */
+export function buildScoreboardDateRangeUrls(slug, nowMs = Date.now(), totalDaysAhead = 180) {
+  const urls = [];
+  const stepDays = 45;
+  for (let offset = 0; offset < totalDaysAhead; offset += stepDays) {
+    const startDt = new Date(nowMs + offset * ONE_DAY_MS);
+    const endDt = new Date(nowMs + Math.min(totalDaysAhead, offset + stepDays) * ONE_DAY_MS);
+    urls.push(
+      `https://site.api.espn.com/apis/site/v2/sports/soccer/${slug}/scoreboard?dates=${formatYmd(startDt)}-${formatYmd(endDt)}&limit=500`
+    );
+  }
+  return urls;
+}
+
 export function formatFixtureEntry({ id, opponent, competition, kickoffIso, venue, isHome, city = '', country = '' }) {
   const dt = new Date(kickoffIso);
   if (Number.isNaN(dt.getTime())) return null;
@@ -179,7 +250,24 @@ export function formatFixtureEntry({ id, opponent, competition, kickoffIso, venu
   };
 }
 
-export function parseEspnEventsToFixtures(rawEvents, { nowMs = Date.now(), existingFixtures = [] } = {}) {
+export function parseEspnEventsToFixtures(rawEvents, optsOrComp = {}, maybeNowDate = null) {
+  let nowMs = Date.now();
+  let existingFixtures = [];
+  let defaultComp = null;
+
+  if (typeof optsOrComp === 'string') {
+    defaultComp = optsOrComp;
+    if (maybeNowDate instanceof Date && !Number.isNaN(maybeNowDate.getTime())) {
+      nowMs = maybeNowDate.getTime();
+    } else if (typeof maybeNowDate === 'number') {
+      nowMs = maybeNowDate;
+    }
+  } else if (optsOrComp && typeof optsOrComp === 'object') {
+    if (optsOrComp.nowMs != null) nowMs = optsOrComp.nowMs;
+    if (Array.isArray(optsOrComp.existingFixtures)) existingFixtures = optsOrComp.existingFixtures;
+    if (optsOrComp.defaultCompetition) defaultComp = optsOrComp.defaultCompetition;
+  }
+
   const cutoffMs = nowMs - THREE_HOURS_MS;
   const deduped = [];
 
@@ -206,6 +294,7 @@ export function parseEspnEventsToFixtures(rawEvents, { nowMs = Date.now(), exist
       ev.league?.name ||
       ev.seasonType?.name ||
       comp.notes?.[0]?.headline ||
+      defaultComp ||
       'Premier League';
 
     const venueObj = comp.venue || {};
@@ -240,7 +329,7 @@ export function parseEspnEventsToFixtures(rawEvents, { nowMs = Date.now(), exist
       candidate.id = String(prevMatch.id);
     }
 
-    // Deduplicate across overlapping ESPN endpoints (e.g. /eng.1 + /eng.fa + /all)
+    // Deduplicate across overlapping ESPN endpoints (e.g. /eng.1 + /eng.fa + /all + /scoreboard)
     const dupIdx = deduped.findIndex((item) => {
       if (item.isHome !== candidate.isHome) return false;
       const sameOpp = item.opponent.toLowerCase() === candidate.opponent.toLowerCase();
@@ -264,6 +353,54 @@ export function parseEspnEventsToFixtures(rawEvents, { nowMs = Date.now(), exist
   return deduped;
 }
 
+/**
+ * If an ESPN cup feed (e.g., eng.fa, eng.league_cup, uefa.europa) returns 0 events
+ * or is temporarily unavailable, retain confirmed upcoming fixtures for that
+ * competition from existingFixtures so cup ties (like FA Cup vs Middlesbrough)
+ * are never accidentally wiped.
+ */
+export function mergePreservingUnfetchedCompetitions(fetchedFixtures, existingFixtures = [], nowMs = Date.now()) {
+  const cutoffMs = nowMs - THREE_HOURS_MS;
+  const result = Array.isArray(fetchedFixtures) ? [...fetchedFixtures] : [];
+  const fetchedComps = new Set(result.map((f) => normalizeCompetitionName(f.competition)));
+
+  for (const ef of existingFixtures) {
+    if (!ef || !ef.kickoffIso) continue;
+    const efTs = new Date(ef.kickoffIso).getTime();
+    if (Number.isNaN(efTs) || efTs < cutoffMs) continue;
+
+    const comp = normalizeCompetitionName(ef.competition);
+    const efHome = ef.isHome !== undefined ? Boolean(ef.isHome) : (ef.homeAway ? ef.homeAway === 'home' : true);
+    const efOpp = normalizeOpponentName(ef.opponent).toLowerCase();
+
+    const alreadyPresent = result.some((item) => {
+      if (Boolean(item.isHome) !== efHome) return false;
+      if (normalizeOpponentName(item.opponent).toLowerCase() !== efOpp) return false;
+      const itemComp = normalizeCompetitionName(item.competition);
+      const itemTs = new Date(item.kickoffIso).getTime();
+      return itemComp === comp || (!Number.isNaN(itemTs) && Math.abs(itemTs - efTs) <= FOURTEEN_DAYS_MS);
+    });
+
+    // Retain upcoming cup fixtures if ESPN didn't return any events for that cup competition
+    if (!alreadyPresent && !fetchedComps.has(comp)) {
+      const normalizedEntry = formatFixtureEntry({
+        id: ef.id,
+        opponent: ef.opponent,
+        competition: comp,
+        kickoffIso: ef.kickoffIso,
+        venue: ef.venue,
+        isHome: efHome,
+        city: ef.city || '',
+        country: ef.country || ''
+      });
+      if (normalizedEntry) result.push(normalizedEntry);
+    }
+  }
+
+  result.sort((a, b) => new Date(a.kickoffIso).getTime() - new Date(b.kickoffIso).getTime());
+  return result;
+}
+
 // Backwards-compatible alias for home-only callers
 export function parseEspnEventsToHomeFixtures(rawEvents, opts = {}) {
   return parseEspnEventsToFixtures(rawEvents, opts).filter((f) => f.isHome);
@@ -276,7 +413,7 @@ async function fetchJsonWithTimeout(url, timeoutMs = 15000) {
     const res = await fetch(url, {
       signal: controller.signal,
       headers: {
-        'User-Agent': 'coxhoe-branch-app-fixture-sync/2.0',
+        'User-Agent': 'coxhoe-branch-app-fixture-sync/3.0',
         Accept: 'application/json'
       }
     });
@@ -289,7 +426,47 @@ async function fetchJsonWithTimeout(url, timeoutMs = 15000) {
   }
 }
 
+async function fetchCompetitionScoreboardEvents(feed, nowMs) {
+  const events = [];
+  let succeeded = false;
+
+  // 1. Fetch base scoreboard to discover official competition calendar matchdays (critical for FA Cup / EFL Cup / Europa League)
+  const baseUrl = `https://site.api.espn.com/apis/site/v2/sports/soccer/${feed.slug}/scoreboard?limit=500`;
+  let calendarDates = [];
+  try {
+    const baseData = await fetchJsonWithTimeout(baseUrl);
+    succeeded = true;
+    if (Array.isArray(baseData?.events)) {
+      for (const ev of baseData.events) {
+        events.push({ ...ev, _fallbackCompetition: feed.competition });
+      }
+    }
+    calendarDates = extractCalendarDates(baseData, nowMs, 180);
+  } catch (err) {
+    console.warn(`Warning: failed fetching base scoreboard ${baseUrl}: ${err.message}`);
+  }
+
+  // 2. Fetch each upcoming competition matchday from the official calendar (single-day YYYYMMDD only; ESPN rejects ranges with HTTP 400)
+  for (const ymd of calendarDates.slice(0, 25)) {
+    const dayUrl = `https://site.api.espn.com/apis/site/v2/sports/soccer/${feed.slug}/scoreboard?dates=${ymd}&limit=500`;
+    try {
+      const dayData = await fetchJsonWithTimeout(dayUrl);
+      succeeded = true;
+      if (Array.isArray(dayData?.events)) {
+        for (const ev of dayData.events) {
+          events.push({ ...ev, _fallbackCompetition: feed.competition });
+        }
+      }
+    } catch (err) {
+      console.warn(`Warning: failed fetching calendar date ${dayUrl}: ${err.message}`);
+    }
+  }
+
+  return { events, succeeded };
+}
+
 async function main() {
+  const nowMs = Date.now();
   let existingFixtures = [];
   if (fs.existsSync(OUTPUT_PATH)) {
     try {
@@ -303,6 +480,7 @@ async function main() {
   const rawEvents = [];
   let successfulEndpoints = 0;
 
+  // 1. Fetch team schedule endpoints across all competitions
   for (const endpoint of ESPN_ENDPOINTS) {
     try {
       const data = await fetchJsonWithTimeout(endpoint.url);
@@ -320,15 +498,24 @@ async function main() {
     }
   }
 
+  // 2. Fetch competition scoreboards + calendar matchdays for all cup competitions (FA Cup, EFL Cup, Europa League)
+  for (const feed of COMPETITION_FEEDS.filter((f) => f.isCup)) {
+    const { events, succeeded } = await fetchCompetitionScoreboardEvents(feed, nowMs);
+    if (succeeded) successfulEndpoints++;
+    rawEvents.push(...events);
+  }
+
   if (successfulEndpoints === 0) {
     console.warn('All ESPN endpoints were unreachable; keeping existing fixtures.json unchanged.');
     process.exit(0);
   }
 
-  const upcomingFixtures = parseEspnEventsToFixtures(rawEvents, {
-    nowMs: Date.now(),
+  const parsedFixtures = parseEspnEventsToFixtures(rawEvents, {
+    nowMs,
     existingFixtures
   });
+
+  const upcomingFixtures = mergePreservingUnfetchedCompetitions(parsedFixtures, existingFixtures, nowMs);
 
   if (upcomingFixtures.length === 0 && existingFixtures.length > 0) {
     console.warn('ESPN returned 0 upcoming fixtures; keeping existing fixtures.json intact to prevent accidental wipe.');
