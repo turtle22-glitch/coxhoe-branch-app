@@ -46,23 +46,32 @@ This document is the permanent engineering rulebook for the **Coxhoe Branch SAFC
 - **Home Bus +£5 Non-Member Surcharge**: Paid/Active members (`membershipStatus === "active"`) receive standard member Home Bus fares. Unpaid/inactive accounts incur a **+£5.00 per seat surcharge** (`NON_MEMBER_BUS_SURCHARGE`) on paid Home Buses, surfaced clearly in the Home Bus rate banner and booking sheet (preserving £0 Free Reward Bus & Free Admin Reserved Seat bypasses).
 - **Away EOI & Active-Member Gating**: Only Paid/Active members can register Away Match Expression of Interest (or access active-member-only features). Unpaid/inactive members are blocked from Away EOI with a clear explanation and a quick link to **Profile** to check or renew membership status.
 
-## 7. Navigation Architecture, Surface Themes & Historic SAFC Strips
+## 7. Navigation Architecture, Surface Themes, Historic SAFC Strips, Scrolling & Typography
 - **Sticky Top Header Bar**: Left = Club Crest + `"Coxhoe SAFC"`. Right = ONLY two 44px+ icon buttons: **Comms / Inbox** (`#header-comms-btn` with unread dot `#header-comms-dot` opening Comms Hub with segmented Announcements / Messages / Helpdesk) and **Profile** (`#header-profile-btn` showing avatar or initials). **Do NOT add a QR code / digital QR pass** (permanently removed) and **do NOT render a duplicate Admin button in the top header bar**.
 - **Fixed Safe-Area Bottom Navigation Bar**: 3 evenly spaced tabs for members (**Home**, **Travel** [segmented **Home Bus** | **Away EOI** toggle with session memory], **Cards**), plus a 4th **Admin** tab (`#nav-admin`) rendered **only** for users with the `admin` role.
 - **Combined Surface Theme + 10 Preserved Historic SAFC Strips**:
   - Three surface modes (`html[data-theme="light" | "dark" | "glass"]`, persisted in `localStorage.safc_surface_theme`, auto-detecting `prefers-color-scheme` on first load when unset): Clean Editorial Light, Matchday Dark Pro, and Layered Frosted Glass (with `backdrop-filter` fallback and floating pill bottom nav).
   - All 10 Historic SAFC Strips (`1990-vaux-home`, `1990-vaux-away`, `1986-patrick-away`, `1992-fa-cup-away`, `1994-avec-gk`, `1998-lambtons-away`, `2000-reg-vardy`, `2023-stealth-third`, `2024-mining-heritage`, `2026-hummel-elvis`, persisted in `localStorage.safc_active_theme`) remain selectable inside Profile alongside the surface mode switcher and layer cleanly via `data-strip` + CSS custom properties with contrast-safe foreground/ink tokens across every surface mode.
+- **Vertical Scrolling & Bottom-Nav Clearance (Mobile & Drawers)**:
+  - All full-page views (`.tab-view`), Admin sections (`#admin-drawer`), Profile App Settings (`#settings-drawer`), and bottom-sheet drawers/modals (`.modal-sheet`, `.bottom-sheet`) must remain vertically scrollable (`overflow-y: auto`, `-webkit-overflow-scrolling: touch`, `overscroll-behavior: contain` on drawers) with `min-height: 0` on flex scroll children.
+  - `openAdminDrawer()` and `openSettingsDrawer()` must open drawers with `display: flex` (never `display: block`) so `.drawer-content` stays flex-constrained and scrollable, and `window.syncBodyScrollLock()` must clear `document.body.style.overflow` cleanly whenever drawers/modals close or tabs switch.
+  - Every scrollable view and drawer must include generous safe-area bottom padding (e.g., `calc(104px + env(safe-area-inset-bottom))` / `calc(112px + env(safe-area-inset-bottom))`) so the lowest buttons/inputs (such as Admin bus parameters / "Add Another Bus" and Settings bottom controls) scroll completely clear of the fixed bottom navigation bar at ~390px mobile width.
+- **Readable Base Typography & Live Auto-Saving S / M / L Text Scaling**:
+  - Default `medium` text renders comfortably readable mobile text (~15.5–16px body & DM chat text, ~13px secondary metadata).
+  - The Small / Medium / Large text-size control in App Settings drives `html[data-font-size="small" | "medium" | "large"]` (`14.5px` / `16px` / `19px`, mirrored to `data-ui-size`) and scales **all views including App Settings itself** via `rem` without causing horizontal overflow at 390px width.
+  - Tapping Small, Medium, or Large applies immediately, auto-saves to `localStorage` (`safc_font_size` & `safc_ui_size`) with an inline `"✓ Saved automatically"` indicator (no separate Save click required), and restores before first paint on reload.
 
-## 8. Push Notifications
+## 8. Push Notifications & Real-Time Private DMs
 - All push notification triggers across the app (Home Bus Open/Close, Bus Seat Booked/Cancelled/Refunded, Bus Reassignment, 24h Bus Allocation Confirmation, Away Ticket Open/Close/Successful/Unsuccessful, Helpdesk Replies/New Tickets, Direct Messages, Admin Announcements/Broadcasts, U18 Safeguarding & Member Approvals) must route through the verified `window.sendBackgroundPushNotification()` helper and log failures clearly with `console.error`.
 - Home Bus Open/Close and Away Interest Open/Close broadcast to **all** subscribed members (`targetMemberName: null`, `excludeMemberName: null`), including the admin's own device so delivery can be verified live.
 - Away Ticket Successful/Unsuccessful notifications dispatch to **both** the individual member AND, where applicable, their linked guardian (for U18 members) and/or the member who submitted their group request (deduplicated so no person receives duplicate pushes).
+- **Real-Time Open Private DMs (Comms)**: While a Private DM thread is open, new incoming messages must appear live without leaving and re-entering the thread via (1) Supabase Realtime subscription while open (cleaned up on close/tab switch), (2) Service Worker `push` -> `client.postMessage({ type: "PUSH_RECEIVED", ... })` foreground bridge handled by `window.handleIncomingDirectMessageEvent()`, (3) a lightweight ~4s fallback poll active **only** while the DM thread is open and `document.visibilityState === "visible"`, and (4) immediate resume sync on `visibilitychange` (visible) and `online`. Messages must be deduplicated by ID (or sender + timestamp + text fallback), preserve any in-progress draft in `#dm-message-input`, and auto-scroll only when sending or already near the bottom.
 
 ## 9. Login & Form Hygiene (No Unwanted "Save Password" Popups)
 - When a user is authenticated and the login view is hidden, set `disabled = true` on login/registration email & password inputs (and re-enable them on logout) so browsers do not offer to "Save Password" after Helpdesk or Messaging form submissions.
 - All Helpdesk, Messaging, and non-login text inputs must have `autocomplete="off"`.
 
 ## 10. Service Worker Cache Busting & Mandatory Automated Testing
-- Increment `CACHE_VERSION` in `sw.js` (e.g., `coxhoe-safc-v27` -> `coxhoe-safc-v28`) on every release so installed PWAs fetch fresh assets cleanly.
+- Increment `CACHE_VERSION` in `sw.js` (e.g., `coxhoe-safc-v28` -> `coxhoe-safc-v29`) on every release so installed PWAs fetch fresh assets cleanly.
 - Before committing changes or opening any Pull Request, **ALWAYS** run `npm test` and confirm **100% pass with zero uncaught console/JS errors**. Never skip tests or merge a PR with failing regression checks.
 
