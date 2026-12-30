@@ -246,7 +246,7 @@ function createAppTestHarness(options = {}) {
     }
   }
 
-  const storageMap = new Map();
+  const storageMap = new Map(Object.entries(options.initialLocalStorage || {}));
   const localStorageMock = {
     getItem(k) { return storageMap.has(k) ? storageMap.get(k) : null; },
     setItem(k, v) { storageMap.set(k, String(v)); },
@@ -254,7 +254,7 @@ function createAppTestHarness(options = {}) {
     clear() { storageMap.clear(); }
   };
 
-  const sessionMap = new Map();
+  const sessionMap = new Map(Object.entries(options.initialSessionStorage || {}));
   const sessionStorageMock = {
     getItem(k) { return sessionMap.has(k) ? sessionMap.get(k) : null; },
     setItem(k, v) { sessionMap.set(k, String(v)); },
@@ -277,7 +277,9 @@ function createAppTestHarness(options = {}) {
   }
 
   const docEl = new MockElement("html", "__html");
-  docEl.style.setProperty = () => {};
+  docEl.style._vars = {};
+  docEl.style.setProperty = (k, v) => { docEl.style._vars[k] = String(v); };
+  docEl.style.getPropertyValue = (k) => docEl.style._vars[k] || "";
 
   const docMock = {
     body: new MockElement("body", "__body"),
@@ -444,6 +446,13 @@ function createAppTestHarness(options = {}) {
     Blob: class MockBlob { constructor(parts, opts) { this.parts = parts; this.opts = opts; } },
     FileReader: MockFileReader,
     Image: MockImage,
+    matchMedia(query) {
+      const pref = options.prefersColorScheme || "dark";
+      const q = String(query || "");
+      const matches = (q.includes("prefers-color-scheme: light") && pref === "light") ||
+        (q.includes("prefers-color-scheme: dark") && pref === "dark");
+      return { matches, media: q, addListener() {}, removeListener() {} };
+    },
     Notification: { permission: "default", requestPermission: async () => "granted" },
     supabase: { createClient: () => supabaseClientMock },
     fetch: async (url) => {
@@ -562,6 +571,8 @@ function createAppTestHarness(options = {}) {
   return {
     window: sandbox,
     document: docMock,
+    localStorage: localStorageMock,
+    sessionStorage: sessionStorageMock,
     ctx,
     getState,
     alerts,
@@ -578,15 +589,19 @@ function createAppTestHarness(options = {}) {
 // =========================================================================
 // TEST 1: APP LOAD, ZERO UNCAUGHT JS ERRORS, SW CACHE BUMP & AGENTS.MD
 // =========================================================================
-test("1. App loads with zero uncaught JS errors, sw.js is v27, and AGENTS.md contains all non-negotiable rules", () => {
+test("1. App loads with zero uncaught JS errors, sw.js is v28, and AGENTS.md contains all non-negotiable rules", () => {
   const h = createAppTestHarness();
   assert.equal(h.uncaughtErrors.length, 0, "Expected zero uncaught JS errors on app load: " + (h.uncaughtErrors[0] && h.uncaughtErrors[0].stack));
   assert.ok(h.getState(), "appState should be initialized");
-  assert.match(SW_JS, /CACHE_VERSION\s*=\s*['"]coxhoe-safc-v27['"]/, "sw.js must be bumped to coxhoe-safc-v27");
+  assert.match(SW_JS, /CACHE_VERSION\s*=\s*['"]coxhoe-safc-v28['"]/, "sw.js must be bumped to coxhoe-safc-v28");
   assert.match(AGENTS_MD, /SAFC-/, "AGENTS.md must document U18 invite codes");
   assert.match(AGENTS_MD, /manualBusOverride|Manual Admin Bus Reassignment/i, "AGENTS.md must document manual bus reassignment");
   assert.match(AGENTS_MD, /Capacity Enforcement/i, "AGENTS.md must document manual move capacity enforcement");
   assert.match(AGENTS_MD, /U18 Family Separation Warning/i, "AGENTS.md must document U18 family separation warning");
+  assert.match(AGENTS_MD, /Annual Membership Status/i, "AGENTS.md must document Profile Annual Membership Status");
+  assert.match(AGENTS_MD, /\+£5\.00 per seat surcharge|\+£5/i, "AGENTS.md must document +£5 Home Bus surcharge");
+  assert.match(AGENTS_MD, /data-theme="light" \| "dark" \| "glass"|Surface Theme/i, "AGENTS.md must document light/dark/glass surface themes");
+  assert.match(AGENTS_MD, /1986-patrick-away.*1994-avec-gk.*2026-hummel-elvis/s, "AGENTS.md must document all 10 preserved historic SAFC strips");
   assert.match(AGENTS_MD, /npm test/, "AGENTS.md must enforce mandatory npm test");
 });
 
@@ -1338,3 +1353,227 @@ test("10. Push Dispatch & FA Cup Persistence: Bus Open/Close broadcasts includin
     "applyIncomingCloudState must merge cached fixtures.json so older Supabase state never wipes FA Cup vs Middlesbrough"
   );
 });
+
+// =========================================================================
+// TEST 11: PROFILE ANNUAL MEMBERSHIP STATUS, +£5 HOME BUS SURCHARGE & AWAY EOI GATING
+// =========================================================================
+test("11. Membership Status & Gating: Profile displays Paid/Active vs Unpaid/Inactive, Home Bus adds +£5 surcharge when unpaid (preserving Free Bus £0), and Away EOI blocks non-active members", async () => {
+  const h = createAppTestHarness();
+  const state = h.getState();
+
+  const matchPaid = {
+    id: "H-MEM-PAID",
+    opponent: "Coventry City",
+    competition: "Premier League",
+    date: "Sun 24 Jan 2027",
+    kickoffIso: "2027-01-24T14:00:00Z",
+    bookingStatus: "open",
+    buses: [{ busId: 1, title: "Bus 1", capacity: 49, adminReservedSeats: 0, isFreeBus: false, adultFare: 12, juniorFare: 8, stops: [{ name: "Coxhoe Londis Shop", time: "12:00" }] }]
+  };
+  const matchFree = {
+    id: "H-MEM-FREE",
+    opponent: "Levski Sofia",
+    competition: "UEFA Europa League",
+    date: "Thu 28 Jan 2027",
+    kickoffIso: "2027-01-28T20:00:00Z",
+    bookingStatus: "open",
+    buses: [{ busId: 1, title: "Bus 1", capacity: 49, adminReservedSeats: 0, isFreeBus: true, adultFare: 12, juniorFare: 8, stops: [{ name: "Coxhoe Londis Shop", time: "18:00" }] }]
+  };
+  const awayFix = {
+    id: "A-MEM-GATE",
+    opponent: "Chelsea",
+    competition: "Premier League",
+    date: "Sat 16 Jan 2027",
+    kickoffIso: "2027-01-16T15:00:00Z",
+    allocation: 20,
+    packagePrice: 45,
+    status: "Open"
+  };
+
+  state.homeMatches = [matchPaid, matchFree];
+  state.selectedHomeMatchId = matchPaid.id;
+  state.awayFixtures = [awayFix];
+  state.awayRegistrations = [];
+  state.bookings = [];
+  state.duesConfig.activeSeason = "2026/27";
+  state.duesConfig.enforceDuesGate = true;
+
+  // (a) Active Paid Member (Gary Miller) -> Profile shows PAID • ACTIVE & standard £12 Home Bus fare
+  const gary = state.users.find((u) => u.name === "Gary Miller");
+  gary.membershipStatus = "active";
+  gary.membershipSeason = "2026/27";
+  gary.balance = 50.00;
+  h.window.setUserSession(gary.name, "member");
+
+  assert.match(h.document.getElementById("profile-membership-season").textContent, /2026\/27/, "Profile must show current season");
+  assert.match(h.document.getElementById("profile-membership-pill").textContent, /PAID.*ACTIVE/i, "Active member must show PAID • ACTIVE pill");
+  assert.equal(h.document.getElementById("profile-membership-renew-btn").style.display, "none", "Renew button hidden for active paid members");
+  assert.match(h.document.getElementById("party-total-fare-text").innerHTML, /£12\.00/, "Paid member sees standard £12.00 Home Bus fare");
+
+  // (b) Unpaid / Inactive Member (Dave Smith) -> Profile shows UNPAID • INACTIVE, Home Bus adds +£5 surcharge (£12 + £5 = £17), Away EOI is locked
+  const dave = state.users.find((u) => u.name === "Dave Smith");
+  dave.membershipStatus = "lapsed";
+  dave.balance = 50.00;
+  h.window.setUserSession(dave.name, "member");
+
+  assert.match(h.document.getElementById("profile-membership-pill").textContent, /UNPAID.*INACTIVE/i, "Unpaid member must show UNPAID • INACTIVE pill");
+  assert.equal(h.document.getElementById("profile-membership-renew-btn").style.display, "inline-flex", "Renew button shown for unpaid adult member");
+  assert.match(h.document.getElementById("party-surcharge-notice").innerHTML, /\+£5\.00/, "Booking sheet must surface +£5 non-member surcharge");
+  assert.match(h.document.getElementById("party-total-fare-text").innerHTML, /£17\.00/, "Unpaid member must be quoted £17.00 (£12 + £5 surcharge)");
+
+  // Complete paid Home Bus booking as unpaid member -> £17.00 deducted!
+  await h.window.openBookingModal();
+  assert.equal(dave.balance, 33.00, "Unpaid member wallet must be charged £17.00 (£12 base + £5 surcharge)");
+  const davePaidBooking = state.bookings.find((b) => b.matchId === matchPaid.id && b.name === "Dave Smith");
+  assert.ok(davePaidBooking, "Unpaid member must still be allowed to book Home Bus with surcharge");
+  assert.equal(davePaidBooking.total, 17.00);
+  assert.equal(davePaidBooking.nonMemberSurcharge, 5.00);
+
+  // (c) Free Reward Bus preserves £0.00 even for unpaid/inactive members
+  state.selectedHomeMatchId = matchFree.id;
+  h.window.refreshAllViews();
+  await h.window.openBookingModal();
+  assert.equal(dave.balance, 33.00, "Free Reward Bus must remain £0.00 with zero surcharge deducted");
+  const daveFreeBooking = state.bookings.find((b) => b.matchId === matchFree.id && b.name === "Dave Smith");
+  assert.ok(daveFreeBooking && daveFreeBooking.total === 0 && daveFreeBooking.isFreeBusBooking === true);
+
+  // (d) Away EOI is locked for unpaid/inactive member with clear notice + Profile quick link, and registerAwayInterest blocks registration
+  const awayCardHtml = h.document.getElementById("member-away-status-card").innerHTML;
+  assert.match(awayCardHtml, /away-eoi-membership-locked/, "Away EOI card must display locked banner for non-active member");
+  assert.match(awayCardHtml, /window\.openProfileView\(\)/, "Away EOI locked banner must provide quick link to Profile");
+
+  h.alerts.length = 0;
+  h.window.registerAwayInterest(awayFix.id);
+  assert.equal(state.awayRegistrations.length, 0, "Unpaid/inactive member must be blocked from registering Away EOI");
+  assert.ok(h.alerts.some((a) => /Active Paid Membership Required/i.test(a)), "Blocked Away EOI must alert member clearly");
+});
+
+// =========================================================================
+// TEST 12: 3 SURFACE THEMES (LIGHT/DARK/GLASS) + ALL 10 PRESERVED HISTORIC SAFC STRIPS
+// =========================================================================
+test("12. Themes & Historic Strips: auto-detects prefers-color-scheme, supports light/dark/glass, and preserves all 10 historic SAFC strips with persistence", () => {
+  const EXPECTED_STRIPS = [
+    "1990-vaux-home",
+    "1990-vaux-away",
+    "1986-patrick-away",
+    "1992-fa-cup-away",
+    "1994-avec-gk",
+    "1998-lambtons-away",
+    "2000-reg-vardy",
+    "2023-stealth-third",
+    "2024-mining-heritage",
+    "2026-hummel-elvis"
+  ];
+
+  // (a) Auto-detect prefers-color-scheme: light when no saved preference exists
+  const hLightAuto = createAppTestHarness({ prefersColorScheme: "light" });
+  assert.equal(hLightAuto.document.documentElement.getAttribute("data-theme"), "light", "First load with prefers-color-scheme: light must default to light");
+  assert.equal(hLightAuto.document.documentElement.getAttribute("data-strip"), "1990-vaux-home", "Default historic strip must stay 1990-vaux-home");
+
+  // (b) Auto-detect prefers-color-scheme: dark when no saved preference exists
+  const hDarkAuto = createAppTestHarness({ prefersColorScheme: "dark" });
+  assert.equal(hDarkAuto.document.documentElement.getAttribute("data-theme"), "dark", "First load with prefers-color-scheme: dark must default to dark");
+
+  // (c) Verify all 10 historic strips exist in SAFC_KIT_THEMES and in index.html selector, and persist alongside light/dark/glass
+  const kitKeys = Object.keys(hDarkAuto.window.SAFC_KIT_THEMES || {});
+  assert.deepEqual(kitKeys, EXPECTED_STRIPS, "All 10 historic SAFC strip keys must be preserved");
+  for (const key of EXPECTED_STRIPS) {
+    assert.ok(INDEX_HTML.includes(`value="${key}"`), `index.html strip picker must include option ${key}`);
+  }
+
+  for (const mode of ["light", "dark", "glass"]) {
+    hDarkAuto.window.setSurfaceTheme(mode);
+    assert.equal(hDarkAuto.document.documentElement.getAttribute("data-theme"), mode, `data-theme must switch to ${mode}`);
+    assert.equal(hDarkAuto.localStorage.getItem("safc_surface_theme"), mode, `safc_surface_theme must persist ${mode}`);
+
+    for (const strip of EXPECTED_STRIPS) {
+      hDarkAuto.window.handleThemeSelectChange(strip);
+      assert.equal(hDarkAuto.document.documentElement.getAttribute("data-strip"), strip, `data-strip must switch to ${strip} in ${mode} mode`);
+      assert.equal(hDarkAuto.localStorage.getItem("safc_active_theme"), strip, `safc_active_theme must persist ${strip}`);
+      assert.ok(hDarkAuto.document.documentElement.style.getPropertyValue("--safc-red"), `CSS --safc-red must be set for ${strip}`);
+      assert.ok(hDarkAuto.document.documentElement.style.getPropertyValue("--strip-primary-fg"), `Contrast-safe --strip-primary-fg must be set for ${strip}`);
+    }
+  }
+
+  // Bright yellow & neon lime strips must use dark foreground text on primary fills
+  hDarkAuto.window.handleThemeSelectChange("1986-patrick-away");
+  assert.equal(hDarkAuto.document.documentElement.style.getPropertyValue("--strip-primary-fg"), "#0f172a", "Canary Yellow strip must use dark foreground text");
+  hDarkAuto.window.handleThemeSelectChange("1994-avec-gk");
+  assert.equal(hDarkAuto.document.documentElement.style.getPropertyValue("--strip-primary-fg"), "#0f172a", "Neon Lime GK strip must use dark foreground text");
+
+  // (d) Reloading with saved localStorage restores BOTH surface theme and historic strip
+  const hRestored = createAppTestHarness({
+    prefersColorScheme: "light",
+    initialLocalStorage: {
+      safc_surface_theme: "glass",
+      safc_active_theme: "1986-patrick-away"
+    }
+  });
+  assert.equal(hRestored.document.documentElement.getAttribute("data-theme"), "glass", "Saved glass surface theme must restore over prefers-color-scheme");
+  assert.equal(hRestored.document.documentElement.getAttribute("data-strip"), "1986-patrick-away", "Saved historic strip must restore");
+});
+
+// =========================================================================
+// TEST 13: v28 NAVIGATION ARCHITECTURE, TRAVEL SUB-TAB MEMORY & NO QR PASS
+// =========================================================================
+test("13. v28 Navigation & UX: Top header has Comms + Profile only (no QR pass, no top Admin), Bottom nav has 3/4 tabs, Travel remembers sub-tab, and U18 lock hides header actions", () => {
+  const h = createAppTestHarness();
+  const state = h.getState();
+
+  // No QR code pass anywhere in index.html
+  assert.doesNotMatch(INDEX_HTML, /qr-code|qrcode|digital qr/i, "No QR code / digital QR pass may be added");
+
+  // Bottom bar contains ONLY Home, Travel, Cards, Admin (no Comms/Profile in bottom bar)
+  assert.ok(h.document.getElementById("nav-home"), "#nav-home must exist");
+  assert.ok(h.document.getElementById("nav-travel"), "#nav-travel must exist");
+  assert.ok(h.document.getElementById("nav-fundraiser"), "#nav-fundraiser must exist");
+  assert.ok(h.document.getElementById("nav-admin"), "#nav-admin must exist");
+  assert.equal(h.document.getElementById("nav-comms"), null, "Comms must live in top header, not bottom bar");
+  assert.equal(h.document.getElementById("nav-profile"), null, "Profile must live in top header, not bottom bar");
+
+  // Top header has Comms + Profile buttons
+  assert.ok(h.document.getElementById("header-comms-btn"), "#header-comms-btn must exist");
+  assert.ok(h.document.getElementById("header-profile-btn"), "#header-profile-btn must exist");
+
+  // Log in as standard member -> header actions visible with initials, bottom Admin hidden
+  const gary = state.users.find((u) => u.name === "Gary Miller");
+  h.window.setUserSession(gary.name, "member");
+  assert.equal(h.document.getElementById("header-actions").style.display, "flex");
+  assert.equal(h.document.getElementById("header-profile-initials").textContent, "GM");
+  assert.equal(h.document.getElementById("nav-admin").style.display, "none");
+
+  // Travel segmented sub-tab remembers last viewed sub-tab in sessionStorage
+  h.window.openTravelView("away");
+  assert.equal(h.sessionStorage.getItem("safc_travel_subtab"), "away", "Travel sub-tab must persist in sessionStorage");
+  assert.equal(h.document.getElementById("travel-pane-away").style.display, "block");
+  assert.equal(h.document.getElementById("travel-pane-home").style.display, "none");
+
+  // Navigate away to Home and back to Travel -> remembers 'away'
+  h.window.switchTab("view-hud", h.document.getElementById("nav-home"));
+  h.window.switchTab("view-travel", h.document.getElementById("nav-travel"));
+  assert.equal(h.document.getElementById("travel-pane-away").style.display, "block", "Returning to Travel must restore remembered Away EOI sub-tab");
+
+  // Comms Hub 3-way toggle (Announcements | Messages | Helpdesk)
+  h.window.openCommsView("news");
+  assert.equal(h.document.getElementById("comms-sub-news").style.display, "block");
+  h.window.switchCommsSubTab("messages");
+  assert.equal(h.document.getElementById("comms-sub-messages").style.display, "block");
+  assert.equal(h.document.getElementById("comms-sub-news").style.display, "none");
+  h.window.switchCommsSubTab("desk");
+  assert.equal(h.document.getElementById("comms-sub-desk").style.display, "block");
+
+  // Bottom sheets open & close cleanly
+  h.window.openBottomSheet("sheet-home-bus-booking");
+  assert.equal(h.document.getElementById("sheet-home-bus-booking").style.display, "flex");
+  h.window.closeBottomSheet("sheet-home-bus-booking");
+  assert.equal(h.document.getElementById("sheet-home-bus-booking").style.display, "none");
+
+  // U18 Pending Safeguarding lock hides BOTH bottom nav AND top header actions
+  const phoebe = state.users.find((u) => u.name === "Phoebe Miller");
+  phoebe.safeguardingStatus = "pending";
+  h.window.setUserSession(phoebe.name, "member");
+  assert.equal(h.document.getElementById("u18-holding-screen").style.display, "flex");
+  assert.equal(h.document.getElementById("bottom-bar").style.display, "none");
+  assert.equal(h.document.getElementById("header-actions").style.display, "none", "Locked U18 holding screen must also hide header Comms/Profile actions");
+});
+
