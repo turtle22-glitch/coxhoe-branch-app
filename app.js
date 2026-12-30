@@ -1468,11 +1468,34 @@ function checkChildCompliance(user) {
   return { compliant: true, pendingWarning: true, daysRemaining: daysRemaining };
 }
 
+var NON_MEMBER_BUS_SURCHARGE = 5.00;
+
+function isUserActivePaidMember(user) {
+  if (!user) return false;
+  return String(user.membershipStatus || "").toLowerCase() === "active";
+}
+
+function getSeatNonMemberSurcharge(passenger, leadUser, isFreeBus) {
+  if (isFreeBus) return 0.00;
+  if (!isUserActivePaidMember(leadUser)) return NON_MEMBER_BUS_SURCHARGE;
+  if (passenger && !passenger.isGuest && passenger.name && Array.isArray(appState.users)) {
+    var rec = appState.users.find(function(u) {
+      return u && u.name && u.name.toLowerCase() === String(passenger.name).toLowerCase();
+    });
+    if (rec && !isUserActivePaidMember(rec)) return NON_MEMBER_BUS_SURCHARGE;
+  }
+  return 0.00;
+}
+
+window.isUserActivePaidMember = isUserActivePaidMember;
+window.NON_MEMBER_BUS_SURCHARGE = NON_MEMBER_BUS_SURCHARGE;
+
 function verifyMembershipAccess(actionName) {
-  if (!appState.duesConfig.enforceDuesGate) return true;
+  if (appState.duesConfig && appState.duesConfig.enforceDuesGate === false) return true;
   var user = getCurrentUserRecord();
-  if (user.membershipStatus === "lapsed") {
-    alert("⛔ ACCESS RESTRICTED: Annual Membership Overdue\n\nYour " + appState.duesConfig.activeSeason + " membership subs must be settled before you can " + actionName + ".\n\nPlease renew via the Home HUD or My Pass tab.");
+  if (!isUserActivePaidMember(user)) {
+    var season = (appState.duesConfig && appState.duesConfig.activeSeason) ? appState.duesConfig.activeSeason : "2026/27";
+    alert("⛔ ACCESS RESTRICTED: Active Paid Membership Required\n\nYour " + season + " annual membership must be Paid / Active before you can " + actionName + ".\n\nPlease check or renew your membership in Profile.");
     return false;
   }
   return true;
@@ -1500,6 +1523,15 @@ function computeUserBadges(userName, role) {
   (appState.directMessages || []).forEach(function(dm) {
     if (dm.to === userName && dm.from !== userName && tracker.readDmIds.indexOf(dm.id) === -1) {
       unreadDms++;
+    }
+  });
+
+  var unreadNews = 0;
+  (appState.announcements || []).forEach(function(item) {
+    if (!item || item.archived) return;
+    var readList = Array.isArray(item.readBy) ? item.readBy : [];
+    if (readList.indexOf(userName) === -1) {
+      unreadNews++;
     }
   });
 
@@ -1532,6 +1564,7 @@ function computeUserBadges(userName, role) {
   return {
     red: redCount,
     gold: goldCount,
+    unreadNews: unreadNews,
     unreadChat: unreadChat,
     unreadDms: unreadDms,
     unreadDesk: unreadDesk
@@ -1543,7 +1576,13 @@ function updateCommsBadge() {
   var role = appState.currentUser ? appState.currentUser.role : "member";
   var badges = computeUserBadges(user, role);
 
-  // 1. Bottom Navigation Bar Red & Gold Bubbles
+  // 1. Header Comms Unread Dot + Legacy Bottom Bar Bubbles
+  var headerCommsDot = document.getElementById("header-comms-dot");
+  var totalCommsAlerts = badges.red + badges.gold + badges.unreadNews;
+  if (headerCommsDot) {
+    headerCommsDot.style.display = totalCommsAlerts > 0 ? "block" : "none";
+  }
+
   var badgeRed = document.getElementById("nav-comms-badge-red");
   var badgeGold = document.getElementById("nav-comms-badge-gold");
 
@@ -1556,39 +1595,52 @@ function updateCommsBadge() {
     badgeGold.style.display = badges.gold > 0 ? "inline-block" : "none";
   }
 
-  // 2. Sub-Tab 1: Bus Chat Badge
+  // 2. Comms Hub Top Segmented Badges (Announcements / Messages / Helpdesk)
+  var subNewsBadge = document.getElementById("sub-news-badge");
+  if (subNewsBadge) {
+    subNewsBadge.textContent = badges.unreadNews;
+    subNewsBadge.style.display = badges.unreadNews > 0 ? "inline-flex" : "none";
+  }
+
+  var subMessagesBadge = document.getElementById("sub-messages-badge");
+  var unreadMessages = badges.unreadChat + badges.unreadDms;
+  if (subMessagesBadge) {
+    subMessagesBadge.textContent = unreadMessages;
+    subMessagesBadge.style.display = unreadMessages > 0 ? "inline-flex" : "none";
+  }
+
+  // 3. Nested Message Sub-Tabs: Bus Chat & Private DMs
   var subBusBadge = document.getElementById("sub-bus-badge");
   if (subBusBadge) {
     subBusBadge.textContent = badges.unreadChat;
-    subBusBadge.style.display = (badges.unreadChat > 0 && appState.modules && appState.modules.commsBusChat) ? "inline-block" : "none";
+    subBusBadge.style.display = (badges.unreadChat > 0 && appState.modules && appState.modules.commsBusChat) ? "inline-flex" : "none";
   }
 
-  // 3. Sub-Tab 2: Private DMs Badge
   var subDmBadge = document.getElementById("sub-dm-badge");
   if (subDmBadge) {
     subDmBadge.textContent = badges.unreadDms;
-    subDmBadge.style.display = badges.unreadDms > 0 ? "inline-block" : "none";
+    subDmBadge.style.display = badges.unreadDms > 0 ? "inline-flex" : "none";
   }
 
-  // 4. Sub-Tab 3: Helpdesk Badge
+  // 4. Helpdesk Badge
   var subHelpdeskBadge = document.getElementById("sub-helpdesk-badge");
   if (subHelpdeskBadge) {
     if (badges.gold > 0 && badges.unreadDesk > 0) {
-      subHelpdeskBadge.textContent = "🔴" + badges.unreadDesk + " 🟡" + badges.gold;
-      subHelpdeskBadge.style.display = "inline-block";
+      subHelpdeskBadge.textContent = badges.unreadDesk + "·" + badges.gold;
+      subHelpdeskBadge.style.display = "inline-flex";
     } else if (badges.gold > 0) {
-      subHelpdeskBadge.textContent = "🟡 " + badges.gold;
-      subHelpdeskBadge.style.display = "inline-block";
+      subHelpdeskBadge.textContent = String(badges.gold);
+      subHelpdeskBadge.style.display = "inline-flex";
     } else if (badges.unreadDesk > 0) {
-      subHelpdeskBadge.textContent = "🔴 " + badges.unreadDesk;
-      subHelpdeskBadge.style.display = "inline-block";
+      subHelpdeskBadge.textContent = String(badges.unreadDesk);
+      subHelpdeskBadge.style.display = "inline-flex";
     } else {
       subHelpdeskBadge.style.display = "none";
     }
   }
 
   // 5. Phone Home Screen PWA App Icon Badge (W3C Badging API)
-  var totalAppUnread = badges.red + badges.gold;
+  var totalAppUnread = badges.red + badges.gold + badges.unreadNews;
   if ("setAppBadge" in navigator && "clearAppBadge" in navigator) {
     try {
       if (totalAppUnread > 0) {
@@ -1913,6 +1965,12 @@ window.setUserSession = function(name, role, memberNo) {
   navItems.forEach(function(item) { item.classList.remove("active"); });
   var navHome = document.getElementById("nav-home");
   if (navHome) navHome.classList.add("active");
+
+  var headerActions = document.getElementById("header-actions");
+  if (headerActions) headerActions.style.display = "flex";
+  if (typeof window.syncHeaderProfileButton === "function") {
+    window.syncHeaderProfileButton(userRecord);
+  }
 
   document.getElementById("bottom-bar").style.display = "flex";
   if (typeof window.setLoginInputsDisabled === "function") {
@@ -2468,8 +2526,128 @@ window.quickLogin = function(name, role, no) {
   window.setUserSession(name, role, no);
 };
 
+window.getMemberInitials = function(name) {
+  var cleaned = String(name || "M").replace(/[^a-zA-Z0-9\s]/g, " ").trim();
+  var parts = cleaned.split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "M";
+  if (parts.length === 1) return parts[0].substring(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+};
+
+window.syncHeaderProfileButton = function(user) {
+  var u = user || (appState && appState.currentUser ? getCurrentUserRecord() : null);
+  var img = document.getElementById("header-profile-avatar");
+  var initEl = document.getElementById("header-profile-initials");
+  if (!img && !initEl) return;
+
+  var savedPhoto = u ? getSavedAvatar(u) : null;
+  if (savedPhoto && img) {
+    img.src = savedPhoto;
+    img.style.display = "block";
+    if (initEl) initEl.style.display = "none";
+  } else {
+    if (img) img.style.display = "none";
+    if (initEl) {
+      initEl.textContent = window.getMemberInitials(u ? u.name : (appState.currentUser ? appState.currentUser.name : "M"));
+      initEl.style.display = "inline-block";
+    }
+  }
+};
+
+window.openBottomSheet = function(sheetId) {
+  var el = document.getElementById(sheetId);
+  if (!el) return;
+  if (sheetId === "sheet-home-bus-booking") {
+    var upcomingMatches = getUpcomingHomeMatches();
+    var activeMatch = upcomingMatches.find(function(m) { return String(m.id) === String(appState.selectedHomeMatchId); }) || upcomingMatches[0];
+    var subEl = document.getElementById("sheet-bus-match-subtitle");
+    if (subEl && activeMatch) {
+      subEl.textContent = "Sunderland vs " + activeMatch.opponent + " • " + (activeMatch.date || "");
+    }
+    if (typeof window.updateBookingCoachUI === "function") window.updateBookingCoachUI();
+  } else if (sheetId === "sheet-away-eoi") {
+    if (typeof renderMemberAwayView === "function") renderMemberAwayView();
+  }
+  el.style.display = "flex";
+};
+
+window.closeBottomSheet = function(sheetId) {
+  var el = document.getElementById(sheetId);
+  if (el) el.style.display = "none";
+};
+
+window.closeAllBottomSheets = function() {
+  ["sheet-home-bus-booking", "sheet-away-eoi"].forEach(function(id) {
+    var el = document.getElementById(id);
+    if (el) el.style.display = "none";
+  });
+};
+
+if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+  document.addEventListener("keydown", function(e) {
+    if (e && e.key === "Escape") {
+      window.closeAllBottomSheets();
+    }
+  });
+}
+
+window._activeTravelSubTab = (function() {
+  try {
+    return sessionStorage.getItem("safc_travel_subtab") || "home";
+  } catch (e) {
+    return "home";
+  }
+})();
+
+window.switchTravelSubTab = function(subTab) {
+  var tab = (subTab === "away") ? "away" : "home";
+  window._activeTravelSubTab = tab;
+  try { sessionStorage.setItem("safc_travel_subtab", tab); } catch (e) {}
+
+  var homePane = document.getElementById("travel-pane-home");
+  var awayPane = document.getElementById("travel-pane-away");
+  var btnHome = document.getElementById("btn-travel-home");
+  var btnAway = document.getElementById("btn-travel-away");
+
+  if (homePane) homePane.style.display = (tab === "home") ? "block" : "none";
+  if (awayPane) awayPane.style.display = (tab === "away") ? "block" : "none";
+  if (btnHome) {
+    btnHome.classList.toggle("active", tab === "home");
+    btnHome.setAttribute("aria-selected", tab === "home" ? "true" : "false");
+  }
+  if (btnAway) {
+    btnAway.classList.toggle("active", tab === "away");
+    btnAway.setAttribute("aria-selected", tab === "away" ? "true" : "false");
+  }
+};
+
+window.openTravelView = function(subTab) {
+  if (subTab === "home" || subTab === "away") {
+    window.switchTravelSubTab(subTab);
+  } else {
+    window.switchTravelSubTab(window._activeTravelSubTab || "home");
+  }
+  window.switchTab("view-travel", document.getElementById("nav-travel"));
+};
+
+window.openCommsView = function(subTab) {
+  window.switchTab("view-comms");
+  if (subTab && typeof window.switchCommsSubTab === "function") {
+    window.switchCommsSubTab(subTab);
+  } else if (typeof window.switchCommsSubTab === "function") {
+    window.switchCommsSubTab(window._activeCommsSubTab || "news");
+  }
+};
+
+window.openProfileView = function() {
+  window.switchTab("view-profile");
+};
+
 window.handleLogout = function() {
   appState.currentUser = null;
+  window.closeAllBottomSheets();
+  var headerActions = document.getElementById("header-actions");
+  if (headerActions) headerActions.style.display = "none";
   var adminBar = document.getElementById("admin-bar");
   if (adminBar) adminBar.style.display = "none";
   var navAdmin = document.getElementById("nav-admin");
@@ -2499,7 +2677,28 @@ window.switchTab = function(viewId, btn) {
 
   var items = document.querySelectorAll(".nav-item");
   items.forEach(function(item) { item.classList.remove("active"); });
-  if (btn) btn.classList.add("active");
+
+  var navBtn = btn;
+  if (!navBtn) {
+    var autoNavMap = {
+      "view-hud": "nav-home",
+      "view-travel": "nav-travel",
+      "view-fundraising": "nav-fundraiser"
+    };
+    if (autoNavMap[viewId]) navBtn = document.getElementById(autoNavMap[viewId]);
+  }
+  if (navBtn) navBtn.classList.add("active");
+
+  var hdrComms = document.getElementById("header-comms-btn");
+  var hdrProfile = document.getElementById("header-profile-btn");
+  if (hdrComms) hdrComms.classList.toggle("active", viewId === "view-comms");
+  if (hdrProfile) hdrProfile.classList.toggle("active", viewId === "view-profile");
+
+  if (viewId === "view-travel") {
+    var savedSub = "home";
+    try { savedSub = sessionStorage.getItem("safc_travel_subtab") || window._activeTravelSubTab || "home"; } catch (e) { savedSub = window._activeTravelSubTab || "home"; }
+    window.switchTravelSubTab(savedSub);
+  }
 
   if (viewId === "view-comms") {
     var user = appState.currentUser ? appState.currentUser.name : "Gary Miller";
@@ -2523,6 +2722,8 @@ window.enforceU18HoldingScreen = function() {
     }
     var bottomBar = document.getElementById("bottom-bar");
     if (bottomBar) bottomBar.style.display = "none";
+    var headerActions = document.getElementById("header-actions");
+    if (headerActions) headerActions.style.display = "none";
     var adminBar = document.getElementById("admin-bar");
     if (adminBar) adminBar.style.display = "none";
     var views = document.querySelectorAll(".tab-view");
@@ -2536,6 +2737,8 @@ window.enforceU18HoldingScreen = function() {
   if (wasLocked && appState && appState.currentUser) {
     var bottomBarRestore = document.getElementById("bottom-bar");
     if (bottomBarRestore) bottomBarRestore.style.display = "flex";
+    var headerActionsRestore = document.getElementById("header-actions");
+    if (headerActionsRestore) headerActionsRestore.style.display = "flex";
     var anyActive = document.querySelector(".tab-view.active");
     if (!anyActive) {
       var hud = document.getElementById("view-hud");
@@ -2608,9 +2811,11 @@ window.applyClubIdentity = function() {
     }
   }
 
-  if (titleElem && id.clubName) titleElem.textContent = id.clubName;
+  if (titleElem && id.clubName) {
+    titleElem.textContent = (id.clubName === "Coxhoe Branch") ? "Coxhoe SAFC" : id.clubName;
+  }
   if (subElem && id.subTitle) subElem.textContent = id.subTitle;
-  document.title = (id.clubName || "Club Portal") + " - " + (id.badgeInitials || "Branch");
+  document.title = (id.clubName || "Coxhoe SAFC") + " - " + (id.badgeInitials || "SAFC");
 };
 
 window.applyAppModules = function() {
@@ -2622,16 +2827,20 @@ window.applyAppModules = function() {
   var navComms = document.getElementById("nav-comms");
   var navProfile = document.getElementById("nav-profile");
   var navAdmin = document.getElementById("nav-admin");
+  var hdrComms = document.getElementById("header-comms-btn");
+  var hdrProfile = document.getElementById("header-profile-btn");
 
-  if (navTravel) navTravel.style.display = mods.travel ? "flex" : "none";
+  if (navTravel) navTravel.style.display = (mods.travel || mods.awayTickets) ? "flex" : "none";
   if (navFundraiser) navFundraiser.style.display = mods.fundraiser ? "flex" : "none";
   if (navProfile) navProfile.style.display = mods.duesAndPass ? "flex" : "none";
+  if (hdrProfile) hdrProfile.style.display = mods.duesAndPass ? "inline-flex" : "none";
   if (navAdmin) {
     navAdmin.style.display = (appState.currentUser && appState.currentUser.role === "admin") ? "flex" : "none";
   }
 
-  var commsAny = mods.commsBusChat || mods.commsPrivateDms || mods.commsHelpdesk;
+  var commsAny = mods.commsBusChat || mods.commsPrivateDms || mods.commsHelpdesk || true;
   if (navComms) navComms.style.display = commsAny ? "flex" : "none";
+  if (hdrComms) hdrComms.style.display = commsAny ? "inline-flex" : "none";
 
   var navItems = document.querySelectorAll(".bottom-nav .nav-item");
   navItems.forEach(function(item) {
@@ -2640,26 +2849,27 @@ window.applyAppModules = function() {
   });
 
   var hudFundraiserCard = document.getElementById("hud-card-fundraiser-pulse");
-  if (hudFundraiserCard) hudFundraiserCard.style.display = mods.fundraiser ? "block" : "none";
+  if (hudFundraiserCard) hudFundraiserCard.style.display = mods.fundraiser ? "flex" : "none";
+
+  var hudQuickAway = document.getElementById("hud-quick-away-card");
+  if (hudQuickAway) hudQuickAway.style.display = mods.awayTickets ? "flex" : "none";
 
   var hudTravelCard = document.getElementById("hud-travel-card-status");
   if (hudTravelCard && !mods.travel) hudTravelCard.style.display = "none";
 
-  var awayCard = document.getElementById("member-away-status-card");
-  if (awayCard && awayCard.parentElement) awayCard.parentElement.style.display = mods.awayTickets ? "block" : "none";
+  var btnTravelAway = document.getElementById("btn-travel-away");
+  if (btnTravelAway) btnTravelAway.style.display = mods.awayTickets ? "inline-flex" : "none";
 
   var btnBus = document.getElementById("btn-sub-bus");
   var btnDm = document.getElementById("btn-sub-dm");
   var btnDesk = document.getElementById("btn-sub-desk");
 
-  if (btnBus) btnBus.style.display = mods.commsBusChat ? "block" : "none";
-  if (btnDm) btnDm.style.display = mods.commsPrivateDms ? "block" : "none";
-  if (btnDesk) btnDesk.style.display = mods.commsHelpdesk ? "block" : "none";
+  if (btnBus) btnBus.style.display = mods.commsBusChat ? "inline-flex" : "none";
+  if (btnDm) btnDm.style.display = mods.commsPrivateDms ? "inline-flex" : "none";
+  if (btnDesk) btnDesk.style.display = mods.commsHelpdesk ? "inline-flex" : "none";
 
-  if (typeof switchCommsSubTab === "function") {
-    if (mods.commsBusChat) switchCommsSubTab("bus");
-    else if (mods.commsPrivateDms) switchCommsSubTab("dm");
-    else if (mods.commsHelpdesk) switchCommsSubTab("desk");
+  if (typeof switchCommsSubTab === "function" && !window._activeCommsSubTab) {
+    switchCommsSubTab("news");
   }
 };
 
@@ -5799,11 +6009,12 @@ window.renderHUDView = function() {
   }
 
   if (badgeElem) {
-    var isActive = (user.membershipStatus === "active");
-    badgeElem.textContent = isActive ? "● " + (user.membershipSeason || "2026/27") + " Active" : "⚠️ Subs Overdue (Tap to Pay)";
-    badgeElem.className = isActive ? "badge-gold" : "badge-red";
-    badgeElem.style.cursor = isActive ? "default" : "pointer";
-    badgeElem.onclick = isActive ? null : function() { window.payMyAnnualSubs(); };
+    var isActive = isUserActivePaidMember(user);
+    var seasonLabel = user.membershipSeason || (appState.duesConfig && appState.duesConfig.activeSeason) || "2026/27";
+    badgeElem.textContent = isActive ? ("PAID • " + seasonLabel) : "UNPAID • +£5 BUS";
+    badgeElem.className = isActive ? "status-pill status-pill-success" : "status-pill status-pill-amber";
+    badgeElem.style.cursor = "pointer";
+    badgeElem.onclick = function() { window.openProfileView(); };
   }
 
   // 1. Urgent Matchday Broadcast Banner (#hud-urgent-banner)
@@ -5819,125 +6030,111 @@ window.renderHUDView = function() {
         "<div style='display:flex; justify-content:space-between; align-items:flex-start; gap:8px;'>" +
           "<div><strong style='color:#fde047; display:block; margin-bottom:2px;'>🚨 URGENT BRANCH NOTICE: " + urgentNotice.title + "</strong>" +
           "<span>" + (urgentNotice.content || "") + "</span></div>" +
-          "<button type='button' class='btn btn-outline btn-sm' style='padding:2px 6px; font-size:9px; color:#fff; border-color:#f87171; flex-shrink:0;' onclick='window.dismissAnnouncement(\"" + urgentNotice.id + "\")'>Dismiss</button>" +
+          "<button type='button' class='btn btn-outline btn-sm' style='padding:2px 8px; font-size:10px; color:#fff; border-color:rgba(255,255,255,0.5); flex-shrink:0;' onclick='window.dismissAnnouncement(\"" + urgentNotice.id + "\")'>Dismiss</button>" +
         "</div>";
     } else {
       urgentBanner.style.display = "none";
     }
   }
 
-  // 2. Fundraiser Pulse Bar (Dynamic 20-100 Team Count, Price & Prize Split)
+  // 2. Fundraiser Quick-Jump Card & Away EOI Quick-Jump Card
   var meta = getCardMetaDefaults();
   var totalCardTeams = (appState.footballCard && appState.footballCard.length) ? appState.footballCard.length : (meta.teamCount || 40);
   var soldCount = (appState.footballCard || []).filter(function(sq) { return !!sq.claimedBy; }).length;
   var pricePerSq = Number(meta.pricePerTeam || 2.00);
   var maxPot = totalCardTeams * pricePerSq;
   var winPrize = (meta.prizeMode === "custom") ? Number(meta.winnerPrize || 0) : (maxPot * 0.5);
-  var brPrize = (meta.prizeMode === "custom") ? Number(meta.branchPrize || 0) : (maxPot * 0.5);
 
   var soldCountElem = document.getElementById("hud-pulse-card-sold");
   var barElem = document.getElementById("hud-pulse-card-bar");
+  var pulseMetaEl = document.getElementById("hud-pulse-card-meta");
   if (soldCountElem) {
     soldCountElem.textContent = (meta.status === "completed")
       ? ("🏆 Won by " + (meta.winnerMember || "Member"))
       : (soldCount + " / " + totalCardTeams + " Claimed");
   }
   if (barElem) barElem.style.width = Math.min(100, Math.round((soldCount / totalCardTeams) * 100)) + "%";
-
-  var pulseCard = document.getElementById("hud-card-fundraiser-pulse");
-  if (pulseCard && pulseCard.children && pulseCard.children.length >= 3) {
-    var bottomMetaRow = pulseCard.children[2];
-    if (bottomMetaRow) {
-      bottomMetaRow.innerHTML =
-        "<span>£" + pricePerSq.toFixed(2) + " per team (" + totalCardTeams + " teams)</span>" +
-        "<span style='color:var(--green); font-weight:700;'>£" + winPrize.toFixed(2) + " Winner • £" + brPrize.toFixed(2) + " Branch</span>";
-    }
+  if (pulseMetaEl) {
+    pulseMetaEl.textContent = "£" + pricePerSq.toFixed(2) + " / team • £" + winPrize.toFixed(2) + " prize";
   }
 
-// 3 & 4. Unified Next Match Spotlight (Home vs. Away Split)
-var upcomingHudHome = getUpcomingHomeMatches();
-var activeMatch = upcomingHudHome.find(function(m) { return String(m.id) === String(appState.selectedHomeMatchId); }) || upcomingHudHome[0] || (appState.homeMatches || [])[0];
-var hudCutoffMs = Date.now() - (3 * 60 * 60 * 1000);
-var masterList = (appState.masterFixtures || []).filter(function(f) {
-  var ts = f.timestamp || (f.dateTime ? new Date(f.dateTime).getTime() : NaN);
-  return isNaN(ts) || ts >= hudCutoffMs;
-});
-var nextFixture = masterList.length > 0 ? masterList[0] : (activeMatch ? {
-  id: activeMatch.id,
-  opponent: activeMatch.opponent,
-  type: "HOME",
-  competition: activeMatch.competition || "Premier League",
-  venue: activeMatch.venue || "Stadium of Light",
-  dateTime: activeMatch.kickoffIso || activeMatch.dateTime || "2027-01-02T15:00:00Z",
-  dateDisplay: (activeMatch.date || "") + " • " + (activeMatch.time || "15:00"),
-  kickoffTime: activeMatch.time || "15:00",
-  coordinates: { lat: 54.9146, lon: -1.3882 }
-} : null);
-
-var statusCard = document.getElementById("hud-travel-card-status");
-var countdownBox = document.getElementById("hud-countdown-box");
-
-if (nextFixture) {
-  var isNextAway = (nextFixture.type === "AWAY");
-  var typePill = document.getElementById("hud-match-type-pill");
-  var dateElem = document.getElementById("hud-next-match-date");
-  var titleElem = document.getElementById("hud-next-match-title");
-  var venueElem = document.getElementById("hud-next-match-venue");
-
-  if (typePill) {
-    typePill.textContent = "NEXT MATCH • " + nextFixture.type + (nextFixture.competition ? " • " + nextFixture.competition.toUpperCase() : "");
-    typePill.style.background = isNextAway ? "#4338ca" : "var(--safc-red)";
-  }
-  if (dateElem) dateElem.textContent = nextFixture.dateDisplay;
-  if (titleElem) {
-    titleElem.textContent = isNextAway
-      ? nextFixture.opponent + " vs Sunderland"
-      : "Sunderland vs " + nextFixture.opponent;
-  }
-  var venueDisplay = (nextFixture.venue || "Stadium of Light") + (nextFixture.city ? ", " + nextFixture.city : "");
-  if (venueElem) venueElem.textContent = venueDisplay + " • " + (nextFixture.competition || "Premier League");
-
-  if (isNextAway) {
-    // AWAY MATCH: Only show countdown & payment/status tile to members allocated tickets
-    var myAwayReg = (appState.awayRegistrations || []).find(function(r) {
-      return r.fixtureId === nextFixture.id && r.allocated &&
-             (r.memberName === user.name || (r.party && r.party.some(function(p) { return p.indexOf(user.name) !== -1; })));
-    });
-
-    if (myAwayReg) {
-      if (countdownBox) countdownBox.style.display = "flex";
-      if (typeof startKickoffCountdown === "function") {
-        startKickoffCountdown(nextFixture.dateTime, "Away Travel • " + (nextFixture.venue || nextFixture.opponent));
-      }
-      if (statusCard) {
-        statusCard.style.display = "block";
-        var awayFixObj = (appState.awayFixtures || []).find(function(f) { return f.id === nextFixture.id; }) || { packagePrice: 45.00 };
-        var pCount = (myAwayReg.party && myAwayReg.party.length) ? myAwayReg.party.length : 1;
-        var totalDue = Number(awayFixObj.packagePrice || 45.00) * pCount;
-
-        if (myAwayReg.paid) {
-          statusCard.innerHTML =
-            "<div style='display:flex; justify-content:space-between; align-items:center;'>" +
-              "<div><strong style='color:var(--green);'>✓ Confirmed & Paid</strong><div style='font-size:10px; color:#94a3b8;'>Away Ticket & Coach Travel (" + pCount + " seat" + (pCount > 1 ? "s" : "") + ")</div></div>" +
-              "<span class='badge-gold' style='background:var(--green); color:#fff;'>PAID</span>" +
-            "</div>";
-        } else {
-          statusCard.innerHTML =
-            "<div style='display:flex; justify-content:space-between; align-items:center; gap:8px;'>" +
-              "<div><strong style='color:var(--safc-gold);'>🎟️ Away Ticket Allocated</strong><div style='font-size:10px; color:#94a3b8;'>" + pCount + " ticket(s) & travel • £" + totalDue.toFixed(2) + " due</div></div>" +
-              "<button class='btn btn-gold btn-sm' style='font-size:10px; padding:4px 10px; white-space:nowrap;' onclick='window.payForAwayTicketAndBus(\"" + nextFixture.id + "\")'>Pay £" + totalDue.toFixed(2) + "</button>" +
-            "</div>";
-        }
-      }
+  var quickAwayTitle = document.getElementById("hud-quick-away-title");
+  var quickAwaySub = document.getElementById("hud-quick-away-sub");
+  var upcomingAwayHud = getUpcomingAwayFixtures();
+  if (quickAwayTitle && quickAwaySub) {
+    if (upcomingAwayHud.length > 0) {
+      var nextAway = upcomingAwayHud[0];
+      quickAwayTitle.textContent = nextAway.opponent + " (A)";
+      quickAwaySub.textContent = (nextAway.date || "") + " • " + (nextAway.status === "Closed" ? "EOI Closed" : "EOI Open");
     } else {
-      // Non-travelling member: hide countdown & travel box cleanly
-      if (countdownBox) countdownBox.style.display = "none";
-      if (statusCard) statusCard.style.display = "none";
+      quickAwayTitle.textContent = "Away Ticket EOI";
+      quickAwaySub.textContent = "Check upcoming away ballots";
     }
-  } else {
-    // HOME MATCH: Show village bus countdown & coach booking status
-    if (countdownBox) countdownBox.style.display = "flex";
-    var bookedBus = (appState.bookings && Array.isArray(appState.bookings) && activeMatch)
+  }
+
+  // 3 & 4. Featured "Next Home Bus" Hero Card (with Seat Progress Bar & Status Pills)
+  var upcomingHudHome = getUpcomingHomeMatches();
+  var activeMatch = upcomingHudHome.find(function(m) { return String(m.id) === String(appState.selectedHomeMatchId); }) || upcomingHudHome[0] || (appState.homeMatches || [])[0];
+  var nextFixture = activeMatch ? {
+    id: activeMatch.id,
+    opponent: activeMatch.opponent,
+    type: "HOME",
+    competition: activeMatch.competition || "Premier League",
+    venue: activeMatch.venue || "Stadium of Light",
+    dateTime: activeMatch.kickoffIso || activeMatch.dateTime || "2027-01-02T15:00:00Z",
+    dateDisplay: (activeMatch.date || "") + " • " + (activeMatch.time || "15:00"),
+    kickoffTime: activeMatch.time || "15:00",
+    coordinates: { lat: 54.9146, lon: -1.3882 }
+  } : null;
+
+  var statusCard = document.getElementById("hud-travel-card-status");
+  var countdownBox = document.getElementById("hud-countdown-box");
+  var busStatusPill = document.getElementById("hud-bus-status-pill");
+  var busSeatsBar = document.getElementById("hud-bus-seats-bar");
+  var busSeatsStatus = document.getElementById("hud-bus-seats-status");
+
+  if (nextFixture && activeMatch) {
+    var typePill = document.getElementById("hud-match-type-pill");
+    var dateElem = document.getElementById("hud-next-match-date");
+    var titleElem = document.getElementById("hud-next-match-title");
+    var venueElem = document.getElementById("hud-next-match-venue");
+
+    if (typePill) {
+      typePill.textContent = "NEXT HOME BUS • " + (nextFixture.competition || "PREMIER LEAGUE").toUpperCase();
+    }
+    if (dateElem) dateElem.textContent = nextFixture.dateDisplay;
+    if (titleElem) titleElem.textContent = "Sunderland vs " + nextFixture.opponent;
+    var venueDisplay = (nextFixture.venue || "Stadium of Light");
+    if (venueElem) venueElem.textContent = venueDisplay + " • " + (nextFixture.competition || "Premier League");
+
+    var poolStats = getMatchPoolCapacityStats(activeMatch);
+    var matchIsFree = isMatchFreeBus(activeMatch);
+    var matchIsOpen = (activeMatch.bookingStatus === "open");
+
+    if (busStatusPill) {
+      if (matchIsFree && matchIsOpen) {
+        busStatusPill.textContent = "FREE BUS";
+        busStatusPill.className = "status-pill status-pill-success";
+      } else if (matchIsOpen) {
+        busStatusPill.textContent = "BOOKINGS OPEN";
+        busStatusPill.className = "status-pill status-pill-success";
+      } else {
+        busStatusPill.textContent = "CLOSED";
+        busStatusPill.className = "status-pill status-pill-muted";
+      }
+    }
+
+    var pctBooked = poolStats.totalPublicCap > 0
+      ? Math.min(100, Math.round((poolStats.totalPublicBooked / poolStats.totalPublicCap) * 100))
+      : 100;
+    if (busSeatsBar) busSeatsBar.style.width = pctBooked + "%";
+    if (busSeatsStatus) {
+      var remaining = Math.max(0, poolStats.remainingCoxhoeSeats);
+      busSeatsStatus.textContent = poolStats.totalPublicBooked + " / " + poolStats.totalPublicCap + " booked (" + remaining + " left)";
+    }
+
+    if (countdownBox) countdownBox.style.display = "block";
+    var bookedBus = (appState.bookings && Array.isArray(appState.bookings))
       ? appState.bookings.find(function(b) {
           return String(b.matchId) === String(activeMatch.id) &&
                  ((b.name && b.name.toLowerCase().indexOf(user.name.toLowerCase()) !== -1) ||
@@ -5947,26 +6144,34 @@ if (nextFixture) {
 
     if (statusCard) {
       statusCard.style.display = (appState.modules && !appState.modules.travel) ? "none" : "block";
+      var unpaidAdd = isUserActivePaidMember(user) ? 0 : NON_MEMBER_BUS_SURCHARGE;
+      var firstBus = (activeMatch.buses && activeMatch.buses[0]) ? activeMatch.buses[0] : { adultFare: 12, juniorFare: 8 };
+      var displayAdult = matchIsFree ? 0 : (Number(firstBus.adultFare || 12) + unpaidAdd);
+      var displayJunior = matchIsFree ? 0 : (Number(firstBus.juniorFare || 8) + unpaidAdd);
+
       if (bookedBus) {
         var stopLabel = getDynamicStopDisplay(activeMatch.id, bookedBus.busId, bookedBus.stop);
-        statusCard.innerHTML = 
-          "<div style='display:flex; justify-content:space-between; align-items:center;'>" +
-            "<div><strong style='color:var(--green);'>✓ Coach Seat Confirmed</strong><div style='font-size:10px; color:#94a3b8;'>Pickup: " + stopLabel + " • Bus #" + (bookedBus.busId || 1) + "</div></div>" +
-            "<button class='btn btn-outline btn-sm' style='font-size:10px; padding:4px 10px;' onclick=\"switchTab('view-travel')\">View Pass</button>" +
+        statusCard.innerHTML =
+          "<div class='flex-between'>" +
+            "<div><strong style='color:var(--green);'>✓ Coach Seat Confirmed</strong>" +
+            "<div class='text-xs text-muted'>Pickup: " + stopLabel + " • Bus #" + (bookedBus.busId || 1) + "</div></div>" +
+            "<button type='button' class='btn btn-outline btn-sm' onclick=\"window.openTravelView('home')\">Manage</button>" +
           "</div>";
       } else {
-        var firstBus = (activeMatch && activeMatch.buses && activeMatch.buses[0]) ? activeMatch.buses[0] : { adultFare: 12, juniorFare: 8 };
-        statusCard.innerHTML = 
-          "<div style='display:flex; justify-content:space-between; align-items:center;'>" +
-            "<div><strong>Official Branch Coach Travel</strong><div style='font-size:10px; color:#94a3b8;'>Fleet provisioned • £" + Number(firstBus.adultFare || 12).toFixed(2) + " Adult / £" + Number(firstBus.juniorFare || 8).toFixed(2) + " Junior</div></div>" +
-            "<button class='btn btn-red btn-sm' style='font-size:10px; padding:4px 10px;' onclick=\"switchTab('view-travel')\">Book Seat</button>" +
+        var rateCopy = matchIsFree
+          ? "FREE Member Reward Coach (£0.00)"
+          : ("£" + displayAdult.toFixed(2) + " Adult • £" + displayJunior.toFixed(2) + " Junior" + (unpaidAdd > 0 ? " (incl. +£5 non-member)" : ""));
+        statusCard.innerHTML =
+          "<div class='flex-between'>" +
+            "<div><strong>Official Branch Coach</strong><div class='text-xs text-muted tabular-nums'>" + rateCopy + "</div></div>" +
+            "<button type='button' class='btn btn-red btn-sm' onclick=\"window.openTravelView('home')\">" + (matchIsOpen ? "Book Seat" : "View") + "</button>" +
           "</div>";
       }
     }
 
     var countdownTargetIso = nextFixture.dateTime;
     var stopDisplayLabel = "Kickoff @ " + (nextFixture.kickoffTime || "15:00");
-    if (activeMatch && activeMatch.buses && activeMatch.buses.length > 0) {
+    if (activeMatch.buses && activeMatch.buses.length > 0) {
       var targetBus = bookedBus
         ? (activeMatch.buses.find(function(b) { return Number(b.busId || 1) === Number(bookedBus.busId || 1); }) || activeMatch.buses[0])
         : activeMatch.buses[0];
@@ -5981,42 +6186,34 @@ if (nextFixture) {
         var datePrefix = nextFixture.dateTime.substring(0, 10);
         var depCandidate = new Date(datePrefix + "T" + chosenStopObj.time.trim() + ":00");
         if (!isNaN(depCandidate.getTime())) countdownTargetIso = depCandidate.toISOString();
-        stopDisplayLabel = "🚏 " + chosenStopObj.name + " (" + chosenStopObj.time + ")";
+        stopDisplayLabel = chosenStopObj.name + " (" + chosenStopObj.time + ")";
       }
     }
     if (typeof startKickoffCountdown === "function") startKickoffCountdown(countdownTargetIso, stopDisplayLabel);
-  }
 
-  if (typeof fetchLiveMatchWeather === "function") {
-    if (nextFixture.coordinates) {
+    if (typeof fetchLiveMatchWeather === "function") {
       fetchLiveMatchWeather(venueDisplay, nextFixture.coordinates, nextFixture.dateTime);
-    } else {
-      resolveDynamicVenueCoords(nextFixture.venue, nextFixture.city, nextFixture.country, nextFixture.opponent).then(function(coords) {
-        nextFixture.coordinates = coords;
-        fetchLiveMatchWeather(venueDisplay, coords, nextFixture.dateTime);
-      });
     }
   }
-}
 
   // 5. Action Required / Notifications Box (#hud-actions-box)
   var actionsBox = document.getElementById("hud-actions-box");
   var actionsList = document.getElementById("hud-actions-list");
   if (actionsBox && actionsList) {
     var actionItems = [];
-    if (user.membershipStatus === "lapsed") {
+    if (!isUserActivePaidMember(user)) {
       var dueFee = isU18 ? Number(appState.duesConfig.juniorFee || 5) : Number(appState.duesConfig.adultFee || 10);
       actionItems.push(
-        "<div style='display:flex; justify-content:space-between; align-items:center; gap:8px; padding:4px 0;'>" +
-          "<span>🔴 <strong>Annual Subs Overdue (" + (appState.duesConfig.activeSeason || "2026/27") + "):</strong> Renew now (£" + dueFee.toFixed(2) + ") to unlock coach bookings and ballots.</span>" +
-          (!isU18 ? "<button type='button' class='btn btn-gold btn-sm' style='flex-shrink:0; font-size:10px; padding:4px 10px;' onclick='window.payMyAnnualSubs()'>Pay £" + dueFee.toFixed(2) + " Subs</button>" : "") +
+        "<div class='flex-between' style='padding:4px 0;'>" +
+          "<span class='text-xs'><strong>Annual Membership Unpaid (" + (appState.duesConfig.activeSeason || "2026/27") + "):</strong> Renew (£" + dueFee.toFixed(2) + ") to remove the +£5 Home Bus surcharge and unlock Away EOI.</span>" +
+          (!isU18 ? "<button type='button' class='btn btn-gold btn-sm' style='flex-shrink:0;' onclick='window.openProfileView()'>Profile</button>" : "") +
         "</div>"
       );
     }
     var childComp = checkChildCompliance(user);
     if (childComp && childComp.pendingWarning) {
       actionItems.push(
-        "<div style='padding:4px 0; color:#fde047;'>🛡️ <strong>Under-18 Safeguarding:</strong> Please ensure your adult parent/guardian links your account within " + childComp.daysRemaining + " day(s).</div>"
+        "<div class='text-xs' style='padding:4px 0;'>🛡️ <strong>Under-18 Safeguarding:</strong> Please ensure your adult parent/guardian links your account within " + childComp.daysRemaining + " day(s).</div>"
       );
     }
     var myAllocatedAway = (appState.awayRegistrations || []).filter(function(r) {
@@ -6026,61 +6223,82 @@ if (nextFixture) {
       var afix = (appState.awayFixtures || []).find(function(f) { return f.id === myAllocatedAway[0].fixtureId; });
       if (afix) {
         actionItems.push(
-          "<div style='padding:4px 0; color:var(--green);'>🎟️ <strong>Away Ticket Allocated:</strong> You have been allocated ticket(s) for " + afix.opponent + " (A) on " + afix.date + ".</div>"
+          "<div class='flex-between text-xs' style='padding:4px 0; color:var(--green);'>" +
+            "<span>🎟️ <strong>Away Ticket Allocated:</strong> " + afix.opponent + " (A) on " + afix.date + ".</span>" +
+            "<button type='button' class='btn btn-gold btn-sm' onclick=\"window.openTravelView('away')\">View</button>" +
+          "</div>"
         );
       }
     }
 
     if (actionItems.length > 0) {
       actionsBox.style.display = "block";
-      actionsList.innerHTML = actionItems.join("<hr style='border:none; border-top:1px solid #334155; margin:4px 0;'/>");
+      actionsList.innerHTML = actionItems.join("<hr style='border:none; border-top:1px solid var(--surface-border); margin:6px 0;'/>");
     } else {
       actionsBox.style.display = "none";
     }
   }
 
-  // 6. Rich Announcements Feed (with Images, External Links, Reactions & Mark as Read)
+  // 6. Rich Announcements Feed (Latest Pinned/Unread Preview on Home + Full Feed in Comms Hub)
+  var activeNotices = (appState.announcements || []).filter(function(item) { return item && !item.archived; });
+  var unreadNotices = activeNotices.filter(function(item) {
+    var readList = Array.isArray(item.readBy) ? item.readBy : [];
+    return readList.indexOf(user.name) === -1;
+  });
+
+  function buildAnnouncementCard(item, isRead) {
+    var itemCard = document.createElement("div");
+    itemCard.className = "card";
+    itemCard.style.cssText = "margin-bottom:10px; padding:13px 14px; border-left:3.5px solid " + (item.isUrgent ? "#ef4444" : "var(--safc-gold)") + ";";
+    var bodyText = item.content || item.body || "";
+
+    var mediaHtml = "";
+    if (item.imageUrl) {
+      mediaHtml += "<img src='" + item.imageUrl + "' class='announcement-banner-img' alt='Announcement Image' onerror='this.style.display=\"none\"' />";
+    }
+    if (item.linkUrl) {
+      mediaHtml += "<a href='" + item.linkUrl + "' target='_blank' rel='noopener noreferrer' class='announcement-link-btn'>🔗 " + (item.linkText || "View Link") + " ➔</a>";
+    }
+
+    itemCard.innerHTML =
+      "<div class='flex-between' style='margin-bottom:5px;'>" +
+        "<strong style='font-size:13.5px;'>" + (item.isUrgent ? "🚨 " : "") + item.title + "</strong>" +
+        "<span class='text-xs text-muted tabular-nums'>" + (item.date || "") + "</span>" +
+      "</div>" +
+      "<div class='text-xs' style='color:var(--text-secondary); line-height:1.45; margin-bottom:8px;'>" + bodyText + "</div>" +
+      (mediaHtml ? "<div style='margin-bottom:8px;'>" + mediaHtml + "</div>" : "") +
+      "<div class='flex-between' style='border-top:1px solid var(--surface-border); padding-top:8px;'>" +
+        "<button type='button' class='btn btn-outline btn-sm' onclick='window.reactAnnouncement(\"" + item.id + "\")'>👍 " + (item.reactions || 0) + "</button>" +
+        (!isRead
+          ? "<button type='button' class='btn btn-outline btn-sm' style='color:var(--active-accent-ink); border-color:var(--safc-gold);' onclick='window.dismissAnnouncement(\"" + item.id + "\")'>✓ Mark Read</button>"
+          : "<span class='status-pill status-pill-muted'>Read</span>") +
+      "</div>";
+    return itemCard;
+  }
+
   var newsContainer = document.getElementById("hud-news-feed");
   if (newsContainer) {
     newsContainer.innerHTML = "";
-    var visibleNotices = (appState.announcements || []).filter(function(item) {
-      if (item.archived) return false;
-      var readList = Array.isArray(item.readBy) ? item.readBy : [];
-      return readList.indexOf(user.name) === -1;
-    });
-
-    if (visibleNotices.length === 0) {
-      newsContainer.innerHTML = 
-        "<div class='card' style='padding:12px; text-align:center; background:#0f172a; color:var(--text-muted); font-size:11px;'>" +
-          "✓ You're all caught up! No unread branch announcements." +
-        "</div>";
+    var homePreviewList = unreadNotices.length > 0 ? unreadNotices.slice(0, 2) : activeNotices.slice(0, 1);
+    if (homePreviewList.length === 0) {
+      newsContainer.innerHTML = "<div class='empty-state-box'>✓ You're all caught up! No branch announcements right now.</div>";
     } else {
-      visibleNotices.forEach(function(item) {
-        var itemCard = document.createElement("div");
-        itemCard.className = "card";
-        itemCard.style.cssText = "margin-bottom:8px; padding:10px 12px; background:#0f172a; border-left:3px solid " + (item.isUrgent ? "#ef4444" : "var(--safc-gold)") + ";";
-        var bodyText = item.content || item.body || "";
+      homePreviewList.forEach(function(item) {
+        var readList = Array.isArray(item.readBy) ? item.readBy : [];
+        newsContainer.appendChild(buildAnnouncementCard(item, readList.indexOf(user.name) !== -1));
+      });
+    }
+  }
 
-        var mediaHtml = "";
-        if (item.imageUrl) {
-          mediaHtml += "<img src='" + item.imageUrl + "' class='announcement-banner-img' alt='Announcement Image' onerror='this.style.display=\"none\"' />";
-        }
-        if (item.linkUrl) {
-          mediaHtml += "<a href='" + item.linkUrl + "' target='_blank' rel='noopener noreferrer' class='announcement-link-btn'>🔗 " + (item.linkText || "View Link") + " ➔</a>";
-        }
-
-        itemCard.innerHTML = 
-          "<div style='display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;'>" +
-            "<strong style='font-size:12px; color:#fff;'>" + (item.isUrgent ? "🚨 " : "") + item.title + "</strong>" +
-            "<span style='font-size:9px; color:var(--text-muted);'>" + (item.date || "") + "</span>" +
-          "</div>" +
-          "<div style='font-size:11px; color:#cbd5e1; line-height:1.4; margin-bottom:6px;'>" + bodyText + "</div>" +
-          (mediaHtml ? "<div style='margin-bottom:8px;'>" + mediaHtml + "</div>" : "") +
-          "<div style='display:flex; justify-content:space-between; align-items:center; border-top:1px solid #1e293b; padding-top:6px;'>" +
-            "<button class='btn btn-outline btn-sm' style='padding:2px 8px; font-size:10px;' onclick='window.reactAnnouncement(\"" + item.id + "\")'>👍 " + (item.reactions || 0) + "</button>" +
-            "<button class='btn btn-outline btn-sm' style='padding:2px 8px; font-size:10px; color:var(--safc-gold); border-color:var(--safc-gold);' onclick='window.dismissAnnouncement(\"" + item.id + "\")'>✓ Mark as Read</button>" +
-          "</div>";
-        newsContainer.appendChild(itemCard);
+  var commsNewsContainer = document.getElementById("comms-announcements-feed");
+  if (commsNewsContainer) {
+    commsNewsContainer.innerHTML = "";
+    if (activeNotices.length === 0) {
+      commsNewsContainer.innerHTML = "<div class='empty-state-box'>No official branch announcements posted yet.</div>";
+    } else {
+      activeNotices.forEach(function(item) {
+        var readList = Array.isArray(item.readBy) ? item.readBy : [];
+        commsNewsContainer.appendChild(buildAnnouncementCard(item, readList.indexOf(user.name) !== -1));
       });
     }
   }
@@ -6461,13 +6679,17 @@ window.updateBookingCoachUI = function() {
     }
   }
 
-  // Update Subtitle, Price Pill & Combined Pool Capacity Bar
+  // Update Subtitle, Price Pill, Membership Rate Banner & Combined Pool Capacity Bar
   var subElem = document.getElementById("travel-coach-subtitle");
   var pricePill = document.getElementById("travel-coach-price-pill");
   var busCountLabel = document.getElementById("travel-bus-count-label");
+  var rateBanner = document.getElementById("travel-membership-rate-banner");
   var prefSelect = document.getElementById("booking-bus-preference");
   var prefVal = prefSelect ? prefSelect.value : "none";
   var isFree = isMatchFreeBus(activeMatch, prefVal);
+  var curUserRec = getCurrentUserRecord();
+  var isPaidMember = isUserActivePaidMember(curUserRec);
+  var surchargePerSeat = (!isFree && !isPaidMember) ? NON_MEMBER_BUS_SURCHARGE : 0.00;
 
   if (subElem) {
     subElem.textContent = (bus1 && bus1.subtitle) ? bus1.subtitle : "Official Branch Travel • Stadium of Light";
@@ -6479,13 +6701,26 @@ window.updateBookingCoachUI = function() {
   }
   if (pricePill) {
     if (isFree) {
-      pricePill.textContent = "🎉 FREE BUS (Member Reward)";
-      pricePill.style.background = "#065f46";
-      pricePill.style.color = "#a7f3d0";
+      pricePill.textContent = "FREE BUS";
+      pricePill.className = "status-pill status-pill-success tabular-nums";
     } else {
-      pricePill.textContent = "£" + Number(bus1.adultFare || 12).toFixed(2) + " Adult • £" + Number(bus1.juniorFare || 8).toFixed(2) + " Junior";
-      pricePill.style.background = "";
-      pricePill.style.color = "";
+      var aFare = Number(bus1.adultFare || 12) + surchargePerSeat;
+      var jFare = Number(bus1.juniorFare || 8) + surchargePerSeat;
+      pricePill.textContent = "£" + aFare.toFixed(2) + " Adult • £" + jFare.toFixed(2) + " Jr" + (surchargePerSeat > 0 ? " (+£5)" : "");
+      pricePill.className = surchargePerSeat > 0 ? "status-pill status-pill-amber tabular-nums" : "status-pill status-pill-gold tabular-nums";
+    }
+  }
+  if (rateBanner) {
+    if (!isFree && !isPaidMember) {
+      rateBanner.style.display = "block";
+      rateBanner.innerHTML =
+        "<div class='flex-between'>" +
+          "<span><strong>Unpaid Membership Surcharge (+£" + NON_MEMBER_BUS_SURCHARGE.toFixed(2) + "/seat):</strong> Active paid members pay £" + Number(bus1.adultFare || 12).toFixed(2) + " Adult / £" + Number(bus1.juniorFare || 8).toFixed(2) + " Junior.</span>" +
+          "<button type='button' class='btn btn-outline btn-sm' style='flex-shrink:0;' onclick='window.openProfileView()'>Profile</button>" +
+        "</div>";
+    } else {
+      rateBanner.style.display = "none";
+      rateBanner.innerHTML = "";
     }
   }
 
@@ -6496,9 +6731,9 @@ window.updateBookingCoachUI = function() {
   if (statusElem) {
     if (stats.remainingCoxhoeSeats <= 0) {
       statusElem.textContent = "COACH POOL FULL (" + pubBooked + " / " + pubCap + ")";
-      statusElem.style.color = "#f87171";
+      statusElem.style.color = "#ef4444";
     } else {
-      var villageSuffix = buses.length > 1 ? (" • Village Seats Left: " + stats.remainingVillageSeats) : "";
+      var villageSuffix = buses.length > 1 ? (" • Village Left: " + stats.remainingVillageSeats) : "";
       statusElem.textContent = pubBooked + " / " + pubCap + " Public Seats" + villageSuffix;
       statusElem.style.color = "var(--green)";
     }
@@ -6712,38 +6947,66 @@ window.updatePartyFareCalculation = function() {
   var useAdminReserved = !!(isAdmin && reservedCb && reservedCb.checked);
 
   var pricing = resolveTargetBusAndPricing(activeMatch, chosenStop, busPref, useAdminReserved);
+  var leadUser = getCurrentUserRecord();
 
   var adultCount = 0;
   var juniorCount = 0;
+  var totalFare = 0.00;
+  var totalSurcharge = 0.00;
+  var surchargeSeats = 0;
 
   currentBookingParty.forEach(function(p) {
     if (p.checked && !p.alreadyBooked) {
-      if (p.type === "Junior" || p.type === "Child") juniorCount++;
+      var isJr = (p.type === "Junior" || p.type === "Child");
+      if (isJr) juniorCount++;
       else adultCount++;
+      if (!pricing.isFree) {
+        var baseFare = isJr ? pricing.juniorFare : pricing.adultFare;
+        var extra = getSeatNonMemberSurcharge(p, leadUser, pricing.isFree);
+        totalFare += baseFare + extra;
+        if (extra > 0) {
+          totalSurcharge += extra;
+          surchargeSeats++;
+        }
+      }
     }
   });
 
-  var totalFare = pricing.isFree ? 0.00 : ((adultCount * pricing.adultFare) + (juniorCount * pricing.juniorFare));
   var fareText = document.getElementById("party-total-fare-text");
   var bookBtn = document.getElementById("btn-book-seat");
   var pricePill = document.getElementById("travel-coach-price-pill");
+  var surchargeNotice = document.getElementById("party-surcharge-notice");
+  var leadUnpaidAdd = (!pricing.isFree && !isUserActivePaidMember(leadUser)) ? NON_MEMBER_BUS_SURCHARGE : 0.00;
 
   if (pricePill && activeMatch) {
     if (pricing.isFree) {
-      pricePill.textContent = useAdminReserved ? "🛡️ FREE (Admin Reserved)" : "🎉 FREE BUS (Member Reward)";
-      pricePill.style.background = "#065f46";
-      pricePill.style.color = "#a7f3d0";
+      pricePill.textContent = useAdminReserved ? "FREE (RESERVED)" : "FREE BUS";
+      pricePill.className = "status-pill status-pill-success tabular-nums";
     } else if (pricing.targetBus) {
-      pricePill.textContent = "£" + Number(pricing.adultFare || 12).toFixed(2) + " Adult • £" + Number(pricing.juniorFare || 8).toFixed(2) + " Junior";
-      pricePill.style.background = "";
-      pricePill.style.color = "";
+      var dispA = Number(pricing.adultFare || 12) + leadUnpaidAdd;
+      var dispJ = Number(pricing.juniorFare || 8) + leadUnpaidAdd;
+      pricePill.textContent = "£" + dispA.toFixed(2) + " Adult • £" + dispJ.toFixed(2) + " Jr" + (leadUnpaidAdd > 0 ? " (+£5)" : "");
+      pricePill.className = leadUnpaidAdd > 0 ? "status-pill status-pill-amber tabular-nums" : "status-pill status-pill-gold tabular-nums";
+    }
+  }
+
+  if (surchargeNotice) {
+    if (!pricing.isFree && totalSurcharge > 0) {
+      surchargeNotice.style.display = "block";
+      surchargeNotice.innerHTML =
+        "<strong>+£" + totalSurcharge.toFixed(2) + " Non-Member Surcharge Included</strong> (£" + NON_MEMBER_BUS_SURCHARGE.toFixed(2) + " × " + surchargeSeats + " seat" + (surchargeSeats > 1 ? "s" : "") + "). " +
+        "Paid/Active members receive standard member bus fares. <button type='button' class='text-link-btn' style='padding:0; font-size:12px;' onclick=\"window.closeBottomSheet('sheet-home-bus-booking'); window.openProfileView();\">Check Profile</button>";
+    } else {
+      surchargeNotice.style.display = "none";
+      surchargeNotice.innerHTML = "";
     }
   }
 
   if (fareText) {
+    var surchargeSuffix = totalSurcharge > 0 ? (" • incl. +£" + totalSurcharge.toFixed(2) + " non-member") : "";
     fareText.innerHTML = pricing.isFree
       ? "<span style='color:var(--green); font-weight:800;'>FREE (£0.00" + (useAdminReserved ? " • Admin Reserved" : " • Member Reward Bus") + ")</span>"
-      : "£" + totalFare.toFixed(2) + " <span style='font-size:10px; color:#94a3b8;'>(" + adultCount + " Adult" + (adultCount !== 1 ? "s" : "") + ", " + juniorCount + " Junior" + (juniorCount !== 1 ? "s" : "") + ")</span>";
+      : "£" + totalFare.toFixed(2) + " <span class='text-xs text-muted'>(" + adultCount + " Adult" + (adultCount !== 1 ? "s" : "") + ", " + juniorCount + " Junior" + (juniorCount !== 1 ? "s" : "") + surchargeSuffix + ")</span>";
   }
   if (bookBtn) {
     var totalSelected = adultCount + juniorCount;
@@ -6755,8 +7018,6 @@ window.updatePartyFareCalculation = function() {
 };
 
 window.openBookingModal = async function() {
-  if (!verifyMembershipAccess("book coach seats")) return;
-
   var user = getCurrentUserRecord();
   if (isMemberUnder18(user)) {
     alert("🛡️ Under-18 Safeguarding Rule:\nJunior members cannot pay for coach bookings directly. Please ask your linked adult guardian to book your seat from their account.");
@@ -6834,20 +7095,23 @@ window.openBookingModal = async function() {
   var pricing = resolveTargetBusAndPricing(activeMatch, chosenStop, busPref, useAdminReserved);
   var assignedBus = pricing.targetBus || stats.bus1;
 
-  var adultCount = 0;
-  var juniorCount = 0;
+  var total = 0.00;
+  var totalSurcharge = 0.00;
   selectedPassengers.forEach(function(p) {
-    if (p.type === "Junior" || p.type === "Child") juniorCount++;
-    else adultCount++;
+    if (!pricing.isFree) {
+      var isJr = (p.type === "Junior" || p.type === "Child");
+      var baseFare = isJr ? pricing.juniorFare : pricing.adultFare;
+      var extra = getSeatNonMemberSurcharge(p, user, pricing.isFree);
+      total += baseFare + extra;
+      totalSurcharge += extra;
+    }
   });
-
-  var total = pricing.isFree ? 0.00 : ((adultCount * pricing.adultFare) + (juniorCount * pricing.juniorFare));
 
   // Bypass wallet balance & spend auth completely on Free Bus / Free Admin Reserved Seat (£0)
   if (total > 0) {
     if (user.balance < total) {
       renderBusBookingView();
-      alert("Insufficient funds! You have £" + user.balance.toFixed(2) + " but need £" + total.toFixed(2) + ".");
+      alert("Insufficient funds! You have £" + user.balance.toFixed(2) + " but need £" + total.toFixed(2) + (totalSurcharge > 0 ? " (includes +£" + totalSurcharge.toFixed(2) + " non-member surcharge)" : "") + ".");
       return;
     }
 
@@ -6865,7 +7129,8 @@ window.openBookingModal = async function() {
 
   selectedPassengers.forEach(function(p, idx) {
     var isJr = (p.type === "Junior" || p.type === "Child");
-    var seatFare = pricing.isFree ? 0.00 : (isJr ? pricing.juniorFare : pricing.adultFare);
+    var seatSurcharge = getSeatNonMemberSurcharge(p, user, pricing.isFree);
+    var seatFare = pricing.isFree ? 0.00 : ((isJr ? pricing.juniorFare : pricing.adultFare) + seatSurcharge);
     var newBooking = {
       id: baseId + idx,
       matchId: activeMatch.id,
@@ -6873,6 +7138,7 @@ window.openBookingModal = async function() {
       busPreference: busPref,
       isAdminReserved: !!useAdminReserved,
       isFreeBusBooking: !!pricing.isFree,
+      nonMemberSurcharge: seatSurcharge,
       manualBusOverride: false,
       name: p.name,
       bookedBy: user.name,
@@ -6909,7 +7175,7 @@ window.openBookingModal = async function() {
     "Member",
     "Branch",
     "BUS_BOOKING",
-    "Coach vs " + activeMatch.opponent + " (" + (assignedBus.title || "Bus 1") + (pricing.isFree ? " • FREE" : "") + (useAdminReserved ? " • Admin Reserved" : "") + "): " + bookedNames.join(", "),
+    "Coach vs " + activeMatch.opponent + " (" + (assignedBus.title || "Bus 1") + (pricing.isFree ? " • FREE" : "") + (useAdminReserved ? " • Admin Reserved" : "") + (totalSurcharge > 0 ? " • +£" + totalSurcharge.toFixed(2) + " Non-Member" : "") + "): " + bookedNames.join(", "),
     total,
     0,
     total
@@ -6925,8 +7191,9 @@ window.openBookingModal = async function() {
     targetMemberName: user.name
   });
 
+  window.closeBottomSheet("sheet-home-bus-booking");
   window.refreshAllViews();
-  alert("✓ Booking confirmed for: " + bookedNames.join(", ") + (pricing.isFree ? " (FREE BUS)!" : "!") + "\nPickup: " + chosenStop + " • Bus #" + (assignedBus.busId || 1));
+  alert("✓ Booking confirmed for: " + bookedNames.join(", ") + (pricing.isFree ? " (FREE BUS)!" : "!") + "\nPickup: " + chosenStop + " • Bus #" + (assignedBus.busId || 1) + (totalSurcharge > 0 ? "\nIncludes +£" + totalSurcharge.toFixed(2) + " non-member surcharge." : ""));
 };
 
 window.cancelMyBooking = function(bookingId) {
@@ -7022,6 +7289,8 @@ window.toggleAwayTreatAsGroup = function(isChecked) {
 function renderMemberAwayView() {
   var sel = document.getElementById("member-away-game-select");
   var card = document.getElementById("member-away-status-card");
+  var sheetBody = document.getElementById("away-eoi-sheet-body");
+  var sheetSub = document.getElementById("sheet-away-match-subtitle");
   if (!sel || !card) return;
 
   var upcomingAway = getUpcomingAwayFixtures();
@@ -7044,12 +7313,17 @@ function renderMemberAwayView() {
     emptyOpt.disabled = true;
     emptyOpt.selected = true;
     sel.appendChild(emptyOpt);
-    card.innerHTML = "<div class='text-xs text-muted' style='padding:10px; text-align:center;'>No upcoming away fixtures currently scheduled.</div>";
+    card.innerHTML = "<div class='empty-state-box'>No upcoming away fixtures currently scheduled.</div>";
+    if (sheetBody) sheetBody.innerHTML = "";
     return;
   }
 
   var fixture = upcomingAway.find(function(f) { return String(f.id) === String(sel.value); }) || upcomingAway[0];
   if (!fixture) return;
+
+  if (sheetSub) {
+    sheetSub.textContent = fixture.opponent + " (Away) • " + fixture.date + " (" + (fixture.time || "15:00") + ")";
+  }
 
   // Reset transient checkbox state only when switching to a different away fixture
   if (String(currentAwaySelectedFixtureId) !== String(fixture.id)) {
@@ -7061,20 +7335,30 @@ function renderMemberAwayView() {
 
   var cur = appState.currentUser ? appState.currentUser.name : "Gary Miller";
   var lead = getCurrentUserRecord();
+  var enforceGate = !(appState.duesConfig && appState.duesConfig.enforceDuesGate === false);
+  var isPaidActive = isUserActivePaidMember(lead);
 
   var myRegs = (appState.awayRegistrations || []).filter(function(r) {
     if (!r || String(r.fixtureId) !== String(fixture.id)) return false;
     return r.memberName === cur || r.submittedBy === cur || (r.party && r.party.some(function(p) { return p.indexOf(cur) !== -1; }));
   });
 
-  var html = 
+  var statusPillHtml = (fixture.status === "Closed")
+    ? "<span class='status-pill status-pill-muted'>CLOSED</span>"
+    : "<span class='status-pill status-pill-success'>EOI OPEN</span>";
+
+  var html =
     "<div class='flex-between'>" +
-      "<strong>" + fixture.opponent + " (Away)</strong>" +
-      "<span class='badge-gold'>" + fixture.date + " (" + (fixture.time || "15:00") + ")</span>" +
+      "<strong style='font-size:15px;'>" + fixture.opponent + " (Away)</strong>" +
+      statusPillHtml +
     "</div>" +
-    "<div class='text-xs text-muted mt-1'>Branch Ticket Quota: <strong>" + (fixture.isTba ? "TBA (To Be Confirmed)" : fixture.allocation + " Tickets") + "</strong></div>";
+    "<div class='flex-between text-xs text-muted mt-1 tabular-nums'>" +
+      "<span>" + fixture.date + " • " + (fixture.time || "15:00") + "</span>" +
+      "<span>Quota: <strong>" + (fixture.isTba ? "TBA" : fixture.allocation + " Tickets") + "</strong></span>" +
+    "</div>";
 
   if (myRegs.length > 0) {
+    if (sheetBody) sheetBody.innerHTML = "";
     var unpaidAllocated = myRegs.filter(function(r) { return r.allocated && !r.paid; });
     var anyUnpaid = myRegs.some(function(r) { return !r.paid; });
     var unpaidTickets = 0;
@@ -7083,19 +7367,19 @@ function renderMemberAwayView() {
     });
     var pkgTotal = Number(fixture.packagePrice || 45.00) * unpaidTickets;
 
-    html += "<div style='background:#1e293b; padding:8px 10px; border-radius:6px; margin:10px 0; font-size:11px;'>";
-    html += "<div style='font-size:10px; color:var(--safc-gold); font-weight:800; margin-bottom:6px;'>📋 YOUR REGISTERED APPLICANTS (" + myRegs.length + "):</div>";
+    html += "<div class='surface-inset mt-2'>";
+    html += "<div class='form-label' style='margin-bottom:6px;'>Your Registered Applicants (" + myRegs.length + ")</div>";
     myRegs.forEach(function(r) {
       var statusLabel = r.paid
-        ? "<strong style='color:var(--green);'>✓ CONFIRMED &amp; PAID</strong>"
+        ? "<span class='status-pill status-pill-success'>PAID</span>"
         : (r.allocated
-          ? "<strong style='color:var(--safc-gold);'>🎟️ SUCCESSFUL — PAYMENT DUE</strong>"
+          ? "<span class='status-pill status-pill-gold'>ALLOCATED</span>"
           : (r.outcome === "unsuccessful"
-            ? "<strong style='color:#f87171;'>✕ UNSUCCESSFUL</strong>"
-            : "<strong style='color:#94a3b8;'>⏳ Awaiting Allocation</strong>"));
-      var groupBadge = r.treatAsGroup ? " <span style='background:#312e81; color:#c7d2fe; font-size:8px; padding:1px 4px; border-radius:3px; font-weight:700;'>Group</span>" : "";
+            ? "<span class='status-pill status-pill-danger'>UNSUCCESSFUL</span>"
+            : "<span class='status-pill status-pill-neutral'>AWAITING</span>"));
+      var groupBadge = r.treatAsGroup ? " <span class='status-pill status-pill-info' style='padding:2px 6px; font-size:9px;'>GROUP</span>" : "";
       html +=
-        "<div style='display:flex; justify-content:space-between; align-items:center; background:#0f172a; padding:5px 8px; border-radius:5px; margin-bottom:4px; font-size:10px;'>" +
+        "<div class='flex-between' style='padding:7px 0; border-bottom:1px solid var(--surface-border); font-size:12px;'>" +
           "<span><strong>" + r.memberName + "</strong>" + groupBadge + "</span>" +
           "<span>" + statusLabel + "</span>" +
         "</div>";
@@ -7103,15 +7387,28 @@ function renderMemberAwayView() {
     html += "</div>";
 
     if (unpaidAllocated.length > 0) {
-      html += "<button class='btn btn-gold btn-sm' style='width:100%; margin-bottom:6px;' onclick='window.payForAwayTicketAndBus(\"" + fixture.id + "\")'>💳 Pay for Allocated Ticket(s) &amp; Bus (£" + pkgTotal.toFixed(2) + ")</button>";
+      html += "<button type='button' class='btn btn-gold mt-2' onclick='window.payForAwayTicketAndBus(\"" + fixture.id + "\")'>💳 Pay for Allocated Ticket(s) &amp; Bus (£" + pkgTotal.toFixed(2) + ")</button>";
     }
     if (anyUnpaid && fixture.status !== "Closed") {
-      html += "<button class='btn btn-outline btn-sm' style='width:100%; color:#ef4444; border-color:#ef4444;' onclick='window.withdrawAwayInterest(\"" + fixture.id + "\")'>Withdraw Expression of Interest</button>";
+      html += "<button type='button' class='btn btn-outline btn-sm mt-2' style='width:100%; color:#ef4444; border-color:rgba(239,68,68,0.5);' onclick='window.withdrawAwayInterest(\"" + fixture.id + "\")'>Withdraw Expression of Interest</button>";
     }
   } else if (fixture.status === "Closed") {
-    html += 
-      "<div style='background:#0f172a; border:1px dashed #475569; padding:12px; border-radius:8px; text-align:center; margin-top:10px; font-size:11px; color:#94a3b8;'>" +
-        "🔒 <strong>Expressions of Interest Closed</strong><br>Applications for this away fixture are no longer being accepted." +
+    if (sheetBody) sheetBody.innerHTML = "";
+    html +=
+      "<div class='empty-state-box mt-2'>" +
+        "🔒 <strong>Expressions of Interest Closed</strong><br/>Applications for this away fixture are no longer being accepted." +
+      "</div>";
+  } else if (enforceGate && !isPaidActive) {
+    if (sheetBody) sheetBody.innerHTML = "";
+    var activeSeason = (appState.duesConfig && appState.duesConfig.activeSeason) ? appState.duesConfig.activeSeason : "2026/27";
+    html +=
+      "<div id='away-eoi-membership-locked' class='surcharge-notice mt-2'>" +
+        "<div class='flex-between' style='margin-bottom:6px;'>" +
+          "<strong>🔒 Away EOI Locked — Active Membership Required</strong>" +
+          "<span class='status-pill status-pill-amber'>UNPAID</span>" +
+        "</div>" +
+        "<div class='text-xs' style='margin-bottom:10px; line-height:1.45;'>Only Paid / Active branch members for the <strong>" + activeSeason + "</strong> season can register Away Match Expression of Interest. Unpaid/inactive accounts cannot enter away ballots.</div>" +
+        "<button type='button' id='btn-away-locked-profile-link' class='btn btn-gold btn-sm' style='width:100%;' onclick='window.openProfileView()'>Check Membership Status in Profile</button>" +
       "</div>";
   } else {
     var myFriends = (appState.friendsAndFamily || []).filter(function(f) { return f.owner === cur && f.status === "approved"; });
@@ -7130,49 +7427,58 @@ function renderMemberAwayView() {
       return !!defaultChecked;
     };
 
-    html += 
-      "<div style='margin-top:10px; background:#1e293b; padding:10px; border-radius:8px; border:1px solid #334155;'>" +
-        "<label class='form-label' style='color:var(--safc-gold); margin-bottom:6px;'>👥 Select Applicants (You & Friends/Family)</label>" +
-        "<div style='background:#0f172a; padding:6px 8px; border-radius:6px; margin-bottom:4px; font-size:11px;'>" +
-          "<label style='display:flex; align-items:center; gap:8px; cursor:pointer;'>" +
+    var formHtml =
+      "<div>" +
+        "<label class='form-label' style='margin-bottom:6px;'>Select Applicants (You &amp; Friends/Family)</label>" +
+        "<div class='party-member-row lead'>" +
+          "<label style='display:flex; align-items:center; gap:8px; cursor:pointer; width:100%;'>" +
             "<input type='checkbox' class='away-party-member-cb' data-name='" + lead.name + "' data-type='" + leadCat + "' " + (isCheckedFor(lead.name, true) ? "checked" : "") + " onchange='window.toggleAwayPartyCheckbox(this)' /> " +
-            "<span><strong>" + lead.name + "</strong> <span style='font-size:9px; color:var(--safc-gold);'>(" + leadCat + " • Lead)</span></span>" +
+            "<span><strong>" + lead.name + "</strong> <span class='text-xs text-muted'>(" + leadCat + " • Lead)</span></span>" +
           "</label>" +
         "</div>";
 
     myFriends.forEach(function(f) {
-      html += 
-        "<div style='background:#0f172a; padding:6px 8px; border-radius:6px; margin-bottom:4px; font-size:11px;'>" +
-          "<label style='display:flex; align-items:center; gap:8px; cursor:pointer;'>" +
+      formHtml +=
+        "<div class='party-member-row'>" +
+          "<label style='display:flex; align-items:center; gap:8px; cursor:pointer; width:100%;'>" +
             "<input type='checkbox' class='away-party-member-cb' data-name='" + f.targetName + "' data-type='" + (f.type || "Adult") + "' " + (isCheckedFor(f.targetName, false) ? "checked" : "") + " onchange='window.toggleAwayPartyCheckbox(this)' /> " +
-            "<span><strong>" + f.targetName + "</strong> <span style='font-size:9px; color:var(--safc-gold);'>(" + (f.type || "Adult") + " • " + f.relation + ")</span></span>" +
+            "<span><strong>" + f.targetName + "</strong> <span class='text-xs text-muted'>(" + (f.type || "Adult") + " • " + f.relation + ")</span></span>" +
           "</label>" +
         "</div>";
     });
 
     currentAwayExtraMembers.forEach(function(extra, eIdx) {
-      html += 
-        "<div style='display:flex; justify-content:space-between; align-items:center; background:#0f172a; padding:6px 8px; border-radius:6px; margin-bottom:4px; font-size:11px;'>" +
+      formHtml +=
+        "<div class='party-member-row'>" +
           "<label style='display:flex; align-items:center; gap:8px; cursor:pointer;'>" +
             "<input type='checkbox' class='away-party-member-cb' data-name='" + extra.name + "' data-type='" + extra.type + "' " + (isCheckedFor(extra.name, true) ? "checked" : "") + " onchange='window.toggleAwayPartyCheckbox(this)' /> " +
-            "<span><strong>" + extra.name + "</strong> <span style='font-size:9px; color:var(--safc-gold);'>(" + extra.type + " • Member)</span></span>" +
+            "<span><strong>" + extra.name + "</strong> <span class='text-xs text-muted'>(" + extra.type + " • Member)</span></span>" +
           "</label>" +
-          "<button class='btn btn-outline btn-sm' style='padding:1px 6px; font-size:9px; color:#ef4444; border-color:#ef4444;' onclick='window.removeAwayExtraMember(" + eIdx + ")'>✕</button>" +
+          "<button type='button' class='btn btn-outline btn-sm' style='padding:2px 8px; color:#ef4444; border-color:rgba(239,68,68,0.5);' onclick='window.removeAwayExtraMember(" + eIdx + ")'>✕</button>" +
         "</div>";
     });
 
-    html += 
-        "<div style='position:relative; margin-top:8px;'>" +
-          "<label class='form-label' style='font-size:9px;'>Add Another Branch Member to Application</label>" +
-          "<input type='text' id='away-search-member-input' class='form-input' placeholder='Type member name or #...' autocomplete='off' style='font-size:11px; padding:5px;' oninput='window.handleAwayMemberSearch(this.value)' />" +
+    formHtml +=
+        "<div style='position:relative; margin-top:10px;'>" +
+          "<label class='form-label' for='away-search-member-input'>Add Another Branch Member</label>" +
+          "<input type='text' id='away-search-member-input' class='form-input' placeholder='Type member name or #...' autocomplete='off' oninput='window.handleAwayMemberSearch(this.value)' />" +
           "<div id='away-member-autocomplete-box' class='autocomplete-dropdown' style='display:none;'></div>" +
         "</div>" +
-        "<label style='display:flex; align-items:center; gap:8px; background:#0f172a; border:1px solid #4f46e5; padding:7px 9px; border-radius:6px; margin-top:8px; font-size:10px; color:#c7d2fe; cursor:pointer;'>" +
-          "<input type='checkbox' id='away-treat-as-group-cb' " + (currentAwayTreatAsGroup ? "checked" : "") + " onchange='window.toggleAwayTreatAsGroup(this.checked)' />" +
+        "<label class='surface-inset' style='display:flex; align-items:flex-start; gap:8px; margin-top:10px; font-size:12px; cursor:pointer; border-color:rgba(99,102,241,0.45);'>" +
+          "<input type='checkbox' id='away-treat-as-group-cb' style='margin-top:2px;' " + (currentAwayTreatAsGroup ? "checked" : "") + " onchange='window.toggleAwayTreatAsGroup(this.checked)' />" +
           "<span><strong>👥 Treat us as a group</strong> — links your selected applicants visually for the committee (loyalty points remain individual)</span>" +
         "</label>" +
-        "<button class='btn btn-red btn-sm mt-2' style='width:100%;' onclick='window.registerAwayInterest(\"" + fixture.id + "\")'>Register Expression of Interest</button>" +
+        "<button type='button' class='btn btn-red mt-3' onclick='window.registerAwayInterest(\"" + fixture.id + "\")'>Register Expression of Interest</button>" +
       "</div>";
+
+    if (sheetBody) {
+      sheetBody.innerHTML = formHtml;
+      html +=
+        "<div class='surface-inset mt-2 text-xs text-muted'>Paid/Active members can register for themselves, linked family, or a group.</div>" +
+        "<button type='button' id='btn-open-away-eoi-sheet' class='btn btn-red mt-2' onclick=\"window.openBottomSheet('sheet-away-eoi')\">Register Expression of Interest</button>";
+    } else {
+      html += "<div class='mt-2'>" + formHtml + "</div>";
+    }
   }
 
   card.innerHTML = html;
@@ -7196,7 +7502,7 @@ window.handleAwayMemberSearch = function(query) {
   });
 
   if (matches.length === 0) {
-    box.innerHTML = "<div style='padding:6px 10px; font-size:10px; color:#94a3b8;'>No matching members found</div>";
+    box.innerHTML = "<div style='padding:6px 10px; font-size:11px; color:var(--text-muted);'>No matching members found</div>";
     box.style.display = "block";
     return;
   }
@@ -7204,9 +7510,9 @@ window.handleAwayMemberSearch = function(query) {
   var html = "";
   matches.slice(0, 5).forEach(function(m) {
     var cat = isMemberUnder18(m) ? "Child" : (m.category || "Adult");
-    html += 
+    html +=
       "<div class='autocomplete-item' onclick='window.selectAwayExtraMember(\"" + m.name.replace(/'/g, "\\'") + "\", \"" + cat + "\")'>" +
-        "<strong>" + m.name + "</strong> <span style='font-size:9px; color:var(--safc-gold);'>(" + (m.memberNo || "Member") + " • " + cat + ")</span>" +
+        "<strong>" + m.name + "</strong> <span class='text-xs text-muted'>(" + (m.memberNo || "Member") + " • " + cat + ")</span>" +
       "</div>";
   });
   box.innerHTML = html;
@@ -7286,6 +7592,7 @@ window.registerAwayInterest = function(fixtureId) {
   currentAwayTreatAsGroup = false;
   saveState();
   window.pushMasterStateToCloud();
+  window.closeBottomSheet("sheet-away-eoi");
   renderMemberAwayView();
   alert("✓ Expression of interest submitted for " + addedLabels.length + " member(s):\n" + addedLabels.join(", ") + (groupId ? "\n\n👥 Linked as a Group Request." : ""));
 };
@@ -7302,7 +7609,7 @@ window.withdrawAwayInterest = function(fixtureId) {
   renderMemberAwayView();
 };
 
-// --- MEMBER PROFILE & PASS ---
+// --- MEMBER PROFILE & ANNUAL MEMBERSHIP STATUS ---
 function renderProfilePassView() {
   var user = getCurrentUserRecord();
   var cardNameElem = document.getElementById("card-name");
@@ -7313,12 +7620,52 @@ function renderProfilePassView() {
   if (cardNameElem) cardNameElem.textContent = user.nickname ? user.name + ' ("' + user.nickname + '")' : user.name;
   if (cardNoElem) cardNoElem.textContent = "Member #" + user.memberNo + " • " + (isMemberUnder18(user) ? "Child (U18)" : (user.category || "Adult"));
 
+  // Prominent Annual Membership Status Card
+  var statusCard = document.getElementById("profile-membership-status-card");
+  var seasonEl = document.getElementById("profile-membership-season");
+  var pillEl = document.getElementById("profile-membership-pill");
+  var metaEl = document.getElementById("profile-membership-meta");
+  var renewBtn = document.getElementById("profile-membership-renew-btn");
+
+  var activeSeason = (appState.duesConfig && appState.duesConfig.activeSeason) ? appState.duesConfig.activeSeason : "2026/27";
+  var isPaid = isUserActivePaidMember(user);
+  var isU18 = isMemberUnder18(user);
+  var tier = user.category || "Adult";
+  var dueFee = isU18
+    ? Number((appState.duesConfig && appState.duesConfig.juniorFee) || 5.00)
+    : (tier === "Senior"
+      ? Number((appState.duesConfig && appState.duesConfig.seniorFee) || 5.00)
+      : Number((appState.duesConfig && appState.duesConfig.adultFee) || 10.00));
+
+  if (statusCard) statusCard.classList.toggle("unpaid", !isPaid);
+  if (seasonEl) seasonEl.textContent = "Annual Membership • " + activeSeason;
+  if (pillEl) {
+    pillEl.textContent = isPaid ? "PAID • ACTIVE" : "UNPAID • INACTIVE";
+    pillEl.className = isPaid ? "status-pill status-pill-success" : "status-pill status-pill-amber";
+  }
+  if (metaEl) {
+    metaEl.textContent = isPaid
+      ? ("Your " + (user.membershipSeason || activeSeason) + " branch membership is Paid / Active. Standard member Home Bus fares and Away Match EOI are unlocked.")
+      : ("Your " + activeSeason + " branch membership is currently Unpaid / Inactive. Home Bus bookings incur a +£" + NON_MEMBER_BUS_SURCHARGE.toFixed(2) + " per seat surcharge and Away Match EOI is locked.");
+  }
+  if (renewBtn) {
+    if (!isPaid && !isU18) {
+      renewBtn.style.display = "inline-flex";
+      renewBtn.textContent = "Pay Annual Membership (£" + dueFee.toFixed(2) + ")";
+    } else {
+      renewBtn.style.display = "none";
+    }
+  }
+
   var savedPhoto = getSavedAvatar(user);
   if (avatarImg) {
     avatarImg.src = savedPhoto || DEFAULT_AVATAR_SVG;
   }
   if (removePhotoBtn) {
     removePhotoBtn.style.display = savedPhoto ? "inline-flex" : "none";
+  }
+  if (typeof window.syncHeaderProfileButton === "function") {
+    window.syncHeaderProfileButton(user);
   }
 
   var nickInput = document.getElementById("profile-edit-nickname");
@@ -7333,6 +7680,9 @@ function renderProfilePassView() {
 
   window.updateBalanceDisplay();
   window.renderParentInviteCodeSection();
+  if (typeof window.renderHistoricStripChips === "function") {
+    window.renderHistoricStripChips();
+  }
 }
 
 window.renderParentInviteCodeSection = function() {
@@ -7802,24 +8152,51 @@ window.executeConfirmModal = function() {
   if (typeof cb === "function") cb();
 };
 
+window._activeCommsSubTab = "news";
+window._activeMessagesSubTab = "bus";
+
 window.switchCommsSubTab = function(subId) {
+  var pNews = document.getElementById("comms-sub-news");
+  var pMessages = document.getElementById("comms-sub-messages");
   var pBus = document.getElementById("comms-sub-bus");
   var pDm = document.getElementById("comms-sub-dm");
   var pDesk = document.getElementById("comms-sub-desk");
 
-  if (pBus) pBus.style.display = (subId === "bus") ? "block" : "none";
-  if (pDm) pDm.style.display = (subId === "dm") ? "block" : "none";
-  if (pDesk) pDesk.style.display = (subId === "desk") ? "block" : "none";
-
+  var bNews = document.getElementById("btn-sub-news");
+  var bMessages = document.getElementById("btn-sub-messages");
   var bBus = document.getElementById("btn-sub-bus");
   var bDm = document.getElementById("btn-sub-dm");
   var bDesk = document.getElementById("btn-sub-desk");
 
-  if (bBus) bBus.className = (subId === "bus") ? "btn btn-gold btn-sm" : "btn btn-outline btn-sm";
-  if (bDm) bDm.className = (subId === "dm") ? "btn btn-gold btn-sm" : "btn btn-outline btn-sm";
-  if (bDesk) bDesk.className = (subId === "desk") ? "btn btn-gold btn-sm" : "btn btn-outline btn-sm";
+  var topGroup = "news";
+  if (subId === "desk") {
+    topGroup = "desk";
+  } else if (subId === "messages" || subId === "bus" || subId === "dm") {
+    topGroup = "messages";
+    if (subId === "bus" || subId === "dm") {
+      window._activeMessagesSubTab = subId;
+    }
+  } else {
+    topGroup = "news";
+  }
+  window._activeCommsSubTab = (subId === "bus" || subId === "dm" || subId === "desk" || subId === "news") ? subId : topGroup;
 
-  if (subId === "dm") {
+  if (pNews) pNews.style.display = (topGroup === "news") ? "block" : "none";
+  if (pMessages) pMessages.style.display = (topGroup === "messages") ? "block" : "none";
+  if (pDesk) pDesk.style.display = (topGroup === "desk") ? "block" : "none";
+
+  var activeMsgPane = window._activeMessagesSubTab || "bus";
+  if (pBus) pBus.style.display = (topGroup === "messages" && activeMsgPane === "bus") ? "block" : "none";
+  if (pDm) pDm.style.display = (topGroup === "messages" && activeMsgPane === "dm") ? "block" : "none";
+
+  if (bNews) bNews.classList.toggle("active", topGroup === "news");
+  if (bMessages) bMessages.classList.toggle("active", topGroup === "messages");
+  if (bDesk) bDesk.classList.toggle("active", topGroup === "desk");
+
+  if (bBus) bBus.className = (activeMsgPane === "bus") ? "btn btn-gold btn-sm" : "btn btn-outline btn-sm";
+  if (bDm) bDm.className = (activeMsgPane === "dm") ? "btn btn-gold btn-sm" : "btn btn-outline btn-sm";
+
+  if (topGroup === "messages" && activeMsgPane === "dm") {
     renderDirectMessagesView();
   }
 };
@@ -8385,7 +8762,7 @@ function startKickoffCountdown(targetIsoDate, stopAndTimeDisplay) {
 
     var str = (days > 0 ? days + "d " : "") + (hours < 10 ? "0" : "") + hours + "h " + (minutes < 10 ? "0" : "") + minutes + "m " + (seconds < 10 ? "0" : "") + seconds + "s";
     timerElem.textContent = str;
-    timerElem.style.color = "#ffffff";
+    timerElem.style.color = "var(--text-main)";
     if (stopElem) stopElem.textContent = stopAndTimeDisplay || "Pickup Stop";
   }
 
@@ -8474,29 +8851,99 @@ function applyWeatherToDOM(venueName, weather) {
 }
 
 // ========================================================
-// SECTION 6: 10-KIT THEME ENGINE & DISPLAY PREFERENCES
+// SECTION 6: 3 SURFACE THEMES + 10 HISTORIC SAFC STRIPS
 // ========================================================
 
 var SAFC_KIT_THEMES = {
-  "1990-vaux-home": { name: "1990 Vaux Home", c1: "#dc2626", c2: "#ffffff", c3: "#f59e0b" },
-  "1990-vaux-away": { name: "1990 Vaux Away", c1: "#2563eb", c2: "#ffffff", c3: "#dc2626" },
-  "1986-patrick-away": { name: "1986 Patrick Away", c1: "#eab308", c2: "#0f172a", c3: "#ffffff" },
-  "1992-fa-cup-away": { name: "1992 FA Cup Final Away", c1: "#0d9488", c2: "#be123c", c3: "#ffffff" },
-  "1994-avec-gk": { name: "1994 Avec Goalkeeper", c1: "#a3e635", c2: "#1d4ed8", c3: "#38bdf8" },
-  "1998-lambtons-away": { name: "1998 Lambton's Away", c1: "#1e3a8a", c2: "#d97706", c3: "#ffffff" },
-  "2000-reg-vardy": { name: "2000 Reg Vardy Home", c1: "#b91c1c", c2: "#94a3b8", c3: "#ffffff" },
-  "2023-stealth-third": { name: "2023 Stealth Third", c1: "#18181b", c2: "#84cc16", c3: "#a3e635" },
-  "2024-mining-heritage": { name: "2024 Mining Heritage", c1: "#0f172a", c2: "#06b6d4", c3: "#eab308" },
-  "2026-hummel-elvis": { name: "2026 Hummel Elvis Away", c1: "#ec4899", c2: "#18181b", c3: "#fb7185" }
+  "1990-vaux-home": { name: "1990 Vaux Home", c1: "#dc2626", c2: "#ffffff", c3: "#f59e0b", primaryFg: "#ffffff", goldFg: "#0f172a", inkDark: "#f87171", inkLight: "#b91c1c", glassTint: "220, 38, 38", glassAccent: "245, 158, 11" },
+  "1990-vaux-away": { name: "1990 Vaux Away", c1: "#2563eb", c2: "#ffffff", c3: "#dc2626", primaryFg: "#ffffff", goldFg: "#ffffff", inkDark: "#60a5fa", inkLight: "#1d4ed8", glassTint: "37, 99, 235", glassAccent: "220, 38, 38" },
+  "1986-patrick-away": { name: "1986 Patrick Away", c1: "#eab308", c2: "#0f172a", c3: "#facc15", primaryFg: "#0f172a", goldFg: "#0f172a", inkDark: "#facc15", inkLight: "#a16207", glassTint: "234, 179, 8", glassAccent: "250, 204, 21" },
+  "1992-fa-cup-away": { name: "1992 FA Cup Final Away", c1: "#0d9488", c2: "#be123c", c3: "#f43f5e", primaryFg: "#ffffff", goldFg: "#ffffff", inkDark: "#2dd4bf", inkLight: "#0f766e", glassTint: "13, 148, 136", glassAccent: "244, 63, 94" },
+  "1994-avec-gk": { name: "1994 Avec Goalkeeper", c1: "#a3e635", c2: "#1d4ed8", c3: "#38bdf8", primaryFg: "#0f172a", goldFg: "#0f172a", inkDark: "#bef264", inkLight: "#3f6212", glassTint: "132, 204, 22", glassAccent: "56, 189, 248" },
+  "1998-lambtons-away": { name: "1998 Lambton's Away", c1: "#1e3a8a", c2: "#d97706", c3: "#f59e0b", primaryFg: "#ffffff", goldFg: "#0f172a", inkDark: "#fbbf24", inkLight: "#1e3a8a", glassTint: "30, 58, 138", glassAccent: "245, 158, 11" },
+  "2000-reg-vardy": { name: "2000 Reg Vardy Home", c1: "#b91c1c", c2: "#94a3b8", c3: "#f59e0b", primaryFg: "#ffffff", goldFg: "#0f172a", inkDark: "#f87171", inkLight: "#991b1b", glassTint: "185, 28, 28", glassAccent: "148, 163, 184" },
+  "2023-stealth-third": { name: "2023 Stealth Third", c1: "#27272a", c2: "#84cc16", c3: "#a3e635", primaryFg: "#ffffff", goldFg: "#0f172a", inkDark: "#a3e635", inkLight: "#18181b", glassTint: "132, 204, 22", glassAccent: "163, 230, 53" },
+  "2024-mining-heritage": { name: "2024 Mining Heritage", c1: "#1e293b", c2: "#06b6d4", c3: "#eab308", primaryFg: "#ffffff", goldFg: "#0f172a", inkDark: "#22d3ee", inkLight: "#0e7490", glassTint: "6, 182, 212", glassAccent: "234, 179, 8" },
+  "2026-hummel-elvis": { name: "2026 Hummel Elvis Away", c1: "#ec4899", c2: "#18181b", c3: "#f472b6", primaryFg: "#ffffff", goldFg: "#0f172a", inkDark: "#f472b6", inkLight: "#be185d", glassTint: "236, 72, 153", glassAccent: "244, 114, 182" }
+};
+window.SAFC_KIT_THEMES = SAFC_KIT_THEMES;
+
+window.setSurfaceTheme = function(mode, skipSave) {
+  var validModes = ["light", "dark", "glass"];
+  var resolved = validModes.indexOf(mode) !== -1 ? mode : "dark";
+  var root = document.documentElement;
+  if (root && typeof root.setAttribute === "function") {
+    root.setAttribute("data-theme", resolved);
+  }
+
+  validModes.forEach(function(m) {
+    var btn = document.getElementById("btn-surface-" + m);
+    if (btn) {
+      btn.classList.toggle("active", m === resolved);
+      btn.setAttribute("aria-pressed", m === resolved ? "true" : "false");
+    }
+  });
+
+  var metaTheme = document.querySelector("meta[name='theme-color']");
+  if (metaTheme) {
+    metaTheme.setAttribute("content", resolved === "light" ? "#ffffff" : "#0b1120");
+  }
+
+  if (!skipSave) {
+    try { localStorage.setItem("safc_surface_theme", resolved); } catch (e) {}
+  }
+  return resolved;
+};
+
+window.renderHistoricStripChips = function() {
+  var grid = document.getElementById("strip-swatch-grid");
+  if (!grid) return;
+  var activeStrip = "1990-vaux-home";
+  try {
+    activeStrip = (document.documentElement && document.documentElement.getAttribute("data-strip"))
+      || localStorage.getItem("safc_active_theme")
+      || "1990-vaux-home";
+  } catch (e) {}
+
+  var html = "";
+  Object.keys(SAFC_KIT_THEMES).forEach(function(key) {
+    var t = SAFC_KIT_THEMES[key];
+    var isActive = (key === activeStrip);
+    html +=
+      "<button type='button' class='strip-chip-btn" + (isActive ? " active" : "") + "' data-strip-key='" + key + "' onclick='window.handleThemeSelectChange(\"" + key + "\")'>" +
+        "<span class='strip-chip-dots'>" +
+          "<span class='strip-chip-dot' style='background:" + t.c1 + ";'></span>" +
+          "<span class='strip-chip-dot' style='background:" + t.c2 + ";'></span>" +
+          "<span class='strip-chip-dot' style='background:" + t.c3 + ";'></span>" +
+        "</span>" +
+        "<span style='overflow:hidden; text-overflow:ellipsis; white-space:nowrap;'>" + t.name + "</span>" +
+      "</button>";
+  });
+  grid.innerHTML = html;
 };
 
 window.applyTheme = function(themeKey) {
-  var theme = SAFC_KIT_THEMES[themeKey] || SAFC_KIT_THEMES["1990-vaux-home"];
+  var resolvedKey = SAFC_KIT_THEMES[themeKey] ? themeKey : "1990-vaux-home";
+  var theme = SAFC_KIT_THEMES[resolvedKey];
   var root = document.documentElement;
 
-  root.style.setProperty("--safc-red", theme.c1);
-  root.style.setProperty("--safc-gold", theme.c3);
-  root.style.setProperty("--safc-accent", theme.c2);
+  if (root && typeof root.setAttribute === "function") {
+    root.setAttribute("data-strip", resolvedKey);
+  }
+  if (root && root.style && typeof root.style.setProperty === "function") {
+    root.style.setProperty("--safc-red", theme.c1);
+    root.style.setProperty("--safc-accent", theme.c2);
+    root.style.setProperty("--safc-gold", theme.c3);
+    root.style.setProperty("--strip-primary-fg", theme.primaryFg);
+    root.style.setProperty("--strip-gold-fg", theme.goldFg);
+    root.style.setProperty("--strip-accent-ink", theme.inkDark);
+    root.style.setProperty("--strip-accent-ink-light", theme.inkLight);
+    root.style.setProperty("--strip-glass-tint", theme.glassTint);
+    root.style.setProperty("--strip-glass-accent", theme.glassAccent);
+  }
+
+  var sel = document.getElementById("theme-kit-select");
+  if (sel) sel.value = resolvedKey;
 
   var s1 = document.getElementById("swatch-c1");
   var s2 = document.getElementById("swatch-c2");
@@ -8508,7 +8955,8 @@ window.applyTheme = function(themeKey) {
   if (s3) s3.style.background = theme.c3;
   if (badgeLabel) badgeLabel.textContent = theme.name;
 
-  try { localStorage.setItem("safc_active_theme", themeKey); } catch (e) {}
+  try { localStorage.setItem("safc_active_theme", resolvedKey); } catch (e) {}
+  window.renderHistoricStripChips();
 };
 
 window.handleThemeSelectChange = function(themeKey) {
@@ -8516,17 +8964,12 @@ window.handleThemeSelectChange = function(themeKey) {
 };
 
 window.toggleHighContrastMode = function(isEnabled) {
-  var styleTag = document.getElementById("outdoor-contrast-style");
-  if (isEnabled) {
-    if (!styleTag) {
-      styleTag = document.createElement("style");
-      styleTag.id = "outdoor-contrast-style";
-      styleTag.textContent = ".card { border: 2px solid #ffffff !important; background: #000000 !important; } body { background: #000000 !important; color: #ffffff !important; }";
-      document.head.appendChild(styleTag);
-    }
-  } else if (styleTag) {
-    styleTag.remove();
+  var root = document.documentElement;
+  if (root && typeof root.setAttribute === "function") {
+    root.setAttribute("data-high-contrast", isEnabled ? "true" : "false");
   }
+  var styleTag = document.getElementById("outdoor-contrast-style");
+  if (styleTag) styleTag.remove();
   try { localStorage.setItem("safc_high_contrast", isEnabled ? "1" : "0"); } catch (e) {}
 };
 
@@ -8541,18 +8984,26 @@ window.saveDisplayPreferences = function() {
   } catch (e) {}
 };
 
-(function restorePreferences() {
+window.restoreThemePreferences = function() {
   try {
+    var savedSurface = localStorage.getItem("safc_surface_theme");
+    if (savedSurface !== "light" && savedSurface !== "dark" && savedSurface !== "glass") {
+      var prefersLight = window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches;
+      window.setSurfaceTheme(prefersLight ? "light" : "dark", true);
+    } else {
+      window.setSurfaceTheme(savedSurface, true);
+    }
+
     var savedTheme = localStorage.getItem("safc_active_theme") || "1990-vaux-home";
-    var sel = document.getElementById("theme-kit-select");
-    if (sel) sel.value = savedTheme;
     window.applyTheme(savedTheme);
 
     var savedContrast = localStorage.getItem("safc_high_contrast") === "1";
     var cb = document.getElementById("pref-high-contrast");
     if (cb) { cb.checked = savedContrast; window.toggleHighContrastMode(savedContrast); }
   } catch (e) {}
-})();
+};
+
+window.restoreThemePreferences();
 
 // ========================================================
 // COMPREHENSIVE APP SETTINGS, ACCESSIBILITY, SECURITY & GDPR

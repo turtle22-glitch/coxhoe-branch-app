@@ -2,8 +2,8 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Coxhoe Branch - Sunderland AFC</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Coxhoe SAFC - Supporters Club</title>
   <link rel="stylesheet" href="styles.css" />
   <link rel="manifest" href="manifest.json" />
 
@@ -16,6 +16,17 @@
   <link rel="icon" type="image/png" href="icon-192.png" />
 
   <script>
+    (function bootstrapThemeEarly() {
+      try {
+        var savedSurface = localStorage.getItem('safc_surface_theme');
+        if (savedSurface !== 'light' && savedSurface !== 'dark' && savedSurface !== 'glass') {
+          savedSurface = (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) ? 'light' : 'dark';
+        }
+        document.documentElement.setAttribute('data-theme', savedSurface);
+        var savedStrip = localStorage.getItem('safc_active_theme') || '1990-vaux-home';
+        document.documentElement.setAttribute('data-strip', savedStrip);
+      } catch (e) {}
+    })();
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
         navigator.serviceWorker.register('./sw.js');
@@ -26,20 +37,34 @@
 <body>
 
 <div class="app-container">
-  <!-- Top Header -->
-  <header>
+  <!-- Sticky Top Header Bar (Left: Club Crest + Coxhoe SAFC | Right: Comms & Profile Icons Only) -->
+  <header class="app-header">
     <div class="header-content">
-      <div class="brand">
+      <button type="button" class="brand brand-btn" onclick="switchTab('view-hud', document.getElementById('nav-home'))" aria-label="Coxhoe SAFC Home">
         <div id="header-crest-badge" class="crest-badge">SAFC</div>
-        <div>
-          <div id="header-brand-title" class="brand-title">Coxhoe Branch</div>
+        <div class="brand-text">
+          <div id="header-brand-title" class="brand-title">Coxhoe SAFC</div>
           <div id="header-brand-sub" class="brand-sub">Supporters Club</div>
         </div>
+      </button>
+
+      <div id="header-actions" class="header-actions" style="display: none;">
+        <button type="button" id="header-comms-btn" class="header-icon-btn" onclick="window.openCommsView()" aria-label="Comms &amp; Inbox">
+          <svg class="header-svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+          </svg>
+          <span id="header-comms-dot" class="header-unread-dot" style="display:none;" aria-label="Unread messages"></span>
+        </button>
+
+        <button type="button" id="header-profile-btn" class="header-icon-btn header-profile-btn" onclick="window.openProfileView()" aria-label="Profile &amp; Membership">
+          <img id="header-profile-avatar" class="header-profile-avatar" src="" alt="" style="display:none;" />
+          <span id="header-profile-initials" class="header-profile-initials">GM</span>
+        </button>
       </div>
     </div>
   </header>
 
-  <!-- Admin Member-Preview Bar (Shown only when an admin previews a member account; main Admin button lives in bottom nav) -->
+  <!-- Admin Member-Preview Bar (Shown ONLY when an admin previews a member account; Admin button lives exclusively in bottom nav) -->
   <div id="admin-bar" class="admin-bar" style="display: none;"></div>
 
   <!-- Child Safeguarding Lockout Guard -->
@@ -210,445 +235,503 @@
     </div>
   </section>
 
-  <!-- 2. HOME MATCHDAY HUD -->
+  <!-- 2. HOME DASHBOARD -->
   <section id="view-hud" class="tab-view">
     <!-- Urgent Broadcast Banner -->
-    <div id="hud-urgent-banner" style="display:none; background:#7f1d1d; border:1px solid #ef4444; color:#fff; padding:10px; border-radius:8px; font-size:11px; margin-bottom:10px; line-height:1.4;"></div>
+    <div id="hud-urgent-banner" class="urgent-banner" style="display:none;"></div>
 
-    <!-- HUD Card 1: Quick Member Identity & Wallet Snapshot -->
-    <div class="card" style="margin-bottom:8px; padding:12px; background:#0f172a; border:1px solid #334155;">
-      <!-- Top Row: Avatar, Member Name & Membership Status Pill -->
-      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-        <div style="display:flex; align-items:center; gap:10px;">
-          <img id="hud-user-avatar" src="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='42' height='42' viewBox='0 0 24 24' fill='%2394a3b8'><path d='M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z'/></svg>" style="width:42px; height:42px; border-radius:50%; border:2px solid var(--safc-gold); object-fit:cover; flex-shrink:0;" alt="Avatar" />
-          <div>
-            <strong id="hud-member-name" style="font-size:15px; font-weight:800; display:block; color:#fff;">Gary Miller</strong>
-            <div id="hud-member-no" style="font-size:11px; color:var(--text-muted); margin-top:2px;">Member #COX-084</div>
-          </div>
-        </div>
-        <span id="hud-subs-badge" class="badge-gold" style="font-size:10px; font-weight:800; padding:4px 10px; border-radius:999px; white-space:nowrap;">
-          ● 2026/27 Active
-        </span>
+    <!-- Urgent Action Box (if dues lapsed, child unapproved, or away allocated) -->
+    <div id="hud-actions-box" class="card action-alert-card" style="display:none;">
+      <strong class="section-eyebrow">⚡ Action Required</strong>
+      <div id="hud-actions-list" class="text-xs" style="line-height:1.5;"></div>
+    </div>
+
+    <!-- Featured "Next Home Bus" Hero Card -->
+    <div class="card hero-bus-card">
+      <div class="flex-between" style="gap:8px; margin-bottom:10px; flex-wrap:wrap;">
+        <span id="hud-match-type-pill" class="status-pill status-pill-primary">NEXT HOME BUS</span>
+        <span id="hud-bus-status-pill" class="status-pill status-pill-success">BOOKINGS OPEN</span>
       </div>
 
-      <!-- Bottom Row: Wallet Balance & Top-Up Button (Auto-hides for U18) -->
-      <div id="hud-identity-action-row" style="display:flex; justify-content:space-between; align-items:center; margin-top:10px; padding-top:10px; border-top:1px solid #1e293b;">
-        <div id="hud-wallet-balance-block">
-          <div style="font-size:9px; color:var(--text-muted); text-transform:uppercase; font-weight:700;">Wallet Balance</div>
-          <div id="hud-wallet-balance" style="font-size:16px; font-weight:900; color:var(--safc-gold); margin-top:1px;">£35.00</div>
+      <h2 id="hud-next-match-title" class="hero-match-title">Sunderland vs Hull City</h2>
+      <p id="hud-next-match-venue" class="hero-match-meta">Stadium of Light • Premier League</p>
+      <div id="hud-next-match-date" class="hero-match-date tabular-nums">Sat 2 Jan • 15:00</div>
+
+      <!-- Seat Availability Progress Bar -->
+      <div id="hud-bus-seats-wrap" class="surface-inset hero-progress-wrap">
+        <div class="flex-between" style="margin-bottom:6px; font-size:12px;">
+          <span style="font-weight:700;">Home Bus Seats</span>
+          <span id="hud-bus-seats-status" class="tabular-nums" style="font-weight:800; color:var(--green);">0 / 53 Public Seats</span>
         </div>
-        <button id="hud-topup-btn" class="btn btn-gold btn-sm" style="height:34px; padding:0 14px; font-size:11px; font-weight:800; border-radius:6px;" onclick="window.handleWalletTopUp()">
-          + Top Up Wallet
+        <div class="progress-track">
+          <div id="hud-bus-seats-bar" class="progress-fill" style="width:0%;"></div>
+        </div>
+      </div>
+
+      <!-- Live Bus Departure Countdown & Kickoff Weather -->
+      <div class="hero-info-grid">
+        <div id="hud-countdown-box" class="surface-inset hero-info-tile">
+          <div class="info-tile-label">Departure</div>
+          <div id="hud-countdown-text" class="info-tile-value tabular-nums">Calculating...</div>
+          <div id="hud-countdown-stop" class="info-tile-sub">Coxhoe Londis Shop</div>
+        </div>
+        <div id="hud-weather-box" class="surface-inset hero-info-tile">
+          <div class="info-tile-label">Match Weather</div>
+          <div class="info-tile-value" style="display:flex; align-items:center; gap:4px;">
+            <span id="hud-weather-icon">🌤️</span>
+            <span id="hud-weather-rain" class="tabular-nums" style="font-size:12px; color:var(--strip-accent-ink);">10% Rain</span>
+          </div>
+          <div id="hud-weather-summary" class="info-tile-sub">Stadium of Light</div>
+        </div>
+      </div>
+
+      <!-- Contextual Travel Action Bar -->
+      <div id="hud-travel-card-status" class="surface-inset" style="margin-top:10px;"></div>
+    </div>
+
+    <!-- Quick-Jump Preview Cards: Away EOI + Football Cards -->
+    <div class="quick-jump-grid">
+      <div id="hud-quick-away-card" class="card quick-jump-card" role="button" tabindex="0" onclick="window.openTravelView('away')">
+        <div class="flex-between" style="margin-bottom:6px;">
+          <span class="status-pill status-pill-info">AWAY EOI</span>
+          <span class="quick-jump-arrow">➔</span>
+        </div>
+        <div id="hud-quick-away-title" class="quick-jump-title">Away Matches</div>
+        <div id="hud-quick-away-sub" class="quick-jump-sub tabular-nums">Register ticket interest</div>
+      </div>
+
+      <div id="hud-card-fundraiser-pulse" class="card quick-jump-card" role="button" tabindex="0" onclick="switchTab('view-fundraising', document.getElementById('nav-fundraiser'))">
+        <div class="flex-between" style="margin-bottom:6px;">
+          <span class="status-pill status-pill-gold">CARDS</span>
+          <span id="hud-pulse-card-sold" class="tabular-nums" style="font-size:11px; font-weight:800;">0 / 40</span>
+        </div>
+        <div class="progress-track" style="margin-bottom:8px;">
+          <div id="hud-pulse-card-bar" class="progress-fill" style="width:0%;"></div>
+        </div>
+        <div class="quick-jump-sub tabular-nums">
+          <span>£2.00 per team</span>
+          <span style="color:var(--green); font-weight:700;">£40 Winner</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Compact Member & Wallet Strip -->
+    <div class="card member-strip-card">
+      <div class="flex-between" style="gap:10px;">
+        <div style="display:flex; align-items:center; gap:10px; min-width:0; cursor:pointer;" onclick="window.openProfileView()">
+          <img id="hud-user-avatar" src="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='42' height='42' viewBox='0 0 24 24' fill='%2394a3b8'><path d='M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z'/></svg>" class="member-strip-avatar" alt="Avatar" />
+          <div style="min-width:0;">
+            <strong id="hud-member-name" class="member-strip-name">Gary Miller</strong>
+            <div id="hud-member-no" class="member-strip-no tabular-nums">Member #COX-084</div>
+          </div>
+        </div>
+        <span id="hud-subs-badge" class="status-pill status-pill-success" style="white-space:nowrap;">PAID MEMBER</span>
+      </div>
+
+      <div id="hud-identity-action-row" class="wallet-strip-row">
+        <div id="hud-wallet-balance-block">
+          <div class="info-tile-label">Branch Wallet</div>
+          <div id="hud-wallet-balance" class="wallet-amount tabular-nums">£35.00</div>
+        </div>
+        <button id="hud-topup-btn" type="button" class="btn btn-gold btn-sm" onclick="window.handleWalletTopUp()">
+          + Top Up
         </button>
       </div>
     </div>
 
-    <!-- HUD Card 2: Full-Width Matchday Football Card Pulse Bar -->
-    <div id="hud-card-fundraiser-pulse" class="card" style="margin-bottom:8px; padding:10px 12px; background:#1e293b; border:1px solid #334155; cursor:pointer;" onclick="switchTab('view-fundraising')">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
-        <span style="font-size:11px; font-weight:700;">⚽ Matchday Football Card</span>
-        <span id="hud-pulse-card-sold" style="font-size:10px; color:var(--safc-gold); font-weight:700;">2 / 40 Claimed</span>
-      </div>
-      <div style="height:5px; background:#0f172a; border-radius:3px; overflow:hidden;">
-        <div id="hud-pulse-card-bar" style="width:5%; height:100%; background:var(--safc-red); border-radius:3px; transition: width 0.3s ease;"></div>
-      </div>
-      <div style="display:flex; justify-content:space-between; font-size:9px; color:var(--text-muted); margin-top:5px;">
-        <span>£2.00 per team</span>
-        <span style="color:var(--green); font-weight:700;">£40.00 Winner • £40.00 Branch</span>
-      </div>
-    </div>
-
-    <!-- HUD Card 3: Unified Match Spotlight (Home / Away / Cup / Europe) -->
-    <div class="card" style="border-top:3px solid var(--safc-red); margin-bottom:8px;">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-        <span id="hud-match-type-pill" style="background:var(--safc-red); color:#fff; font-size:9px; font-weight:800; padding:2px 6px; border-radius:4px;">NEXT MATCH • HOME</span>
-        <span id="hud-next-match-date" style="font-size:11px; color:var(--text-muted);">Sat 21 Nov • 15:00</span>
-      </div>
-
-      <h3 id="hud-next-match-title" style="font-size:16px; font-weight:800; margin-bottom:2px;">Sunderland vs Coventry City</h3>
-      <p id="hud-next-match-venue" style="font-size:11px; color:var(--text-muted); margin-bottom:8px;">Stadium of Light • Premier League</p>
-
-      <!-- Live Bus Departure Countdown Box -->
-      <div id="hud-countdown-box" style="background:#0f172a; border:1px solid #334155; padding:8px 10px; border-radius:6px; margin-bottom:8px; display:flex; justify-content:space-between; align-items:center;">
-        <div>
-          <div style="font-size:9px; color:var(--safc-gold); font-weight:700; text-transform:uppercase;">⏱️ Bus Departure Countdown</div>
-          <div id="hud-countdown-text" style="font-size:13px; font-weight:800; font-family:monospace; color:#fff;">Calculating...</div>
-        </div>
-        <div id="hud-countdown-stop" style="font-size:10px; color:#94a3b8; text-align:right;">Coxhoe Red Lion</div>
-      </div>
-
-      <!-- Kickoff Weather Forecast Pill -->
-      <div id="hud-weather-box" style="background:#0f172a; border:1px solid #334155; padding:6px 10px; border-radius:6px; margin-bottom:8px; display:flex; justify-content:space-between; align-items:center; font-size:10px;">
-        <div style="display:flex; align-items:center; gap:6px;">
-          <span id="hud-weather-icon" style="font-size:14px;">🌤️</span>
-          <span id="hud-weather-summary">Stadium of Light: 8°C, Wind 12mph NW</span>
-        </div>
-        <span id="hud-weather-rain" style="color:#60a5fa; font-weight:700;">10% Rain</span>
-      </div>
-
-      <!-- Contextual Action Button (Book Coach / View Pass / Away Ballot) -->
-      <div id="hud-travel-card-status" style="background:#1e293b; padding:8px 10px; border-radius:6px; font-size:11px; line-height:1.5;"></div>
-    </div>
-
-    <!-- Urgent Action Box (if dues lapsed or child unapproved) -->
-    <div id="hud-actions-box" class="card" style="display:none; border-left:3px solid var(--safc-gold); margin-bottom:8px;">
-      <strong style="font-size:11px; color:var(--safc-gold); display:block; margin-bottom:4px;">⚡ ACTION REQUIRED / NOTIFICATIONS</strong>
-      <div id="hud-actions-list" style="font-size:11px; line-height:1.5;"></div>
-    </div>
-
-    <!-- Official Branch Announcements Feed -->
-    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; margin-top:4px;">
-      <strong style="font-size:12px;">Branch Announcements</strong>
-      <span style="font-size:10px; color:var(--text-muted);">Official Feed</span>
+    <!-- Latest Pinned / Branch Announcement Preview -->
+    <div class="section-header-row">
+      <strong class="section-heading">Branch Announcements</strong>
+      <button type="button" class="text-link-btn" onclick="window.openCommsView('news')">See all in Comms ➔</button>
     </div>
     <div id="hud-news-feed"></div>
   </section>
 
-  <!-- 3. TRAVEL & AWAY TICKETS -->
+  <!-- 3. TRAVEL HUB (HOME BUS | AWAY EOI SEGMENTED TOGGLE) -->
   <section id="view-travel" class="tab-view">
-
-    <!-- Card 1: Home Coach Fixture Selector -->
-    <div class="card" style="margin-bottom: 8px;">
-      <label class="form-label" style="color: var(--safc-gold); font-size: 11px; margin-bottom: 4px; display: block;">
-        📅 SELECT HOME MATCH FIXTURE
-      </label>
-      <select id="member-home-fixture-select" class="form-select" onchange="window.handleMemberFixtureSelect(this.value)"></select>
+    <div id="travel-segmented-toggle" class="segmented-control" role="tablist" aria-label="Travel Sections">
+      <button type="button" id="btn-travel-home" class="segmented-btn active" role="tab" aria-selected="true" onclick="window.switchTravelSubTab('home')">
+        Home Bus
+      </button>
+      <button type="button" id="btn-travel-away" class="segmented-btn" role="tab" aria-selected="false" onclick="window.switchTravelSubTab('away')">
+        Away EOI
+      </button>
     </div>
 
-    <!-- Card 2: Home Coach Booking Card -->
-    <div class="card">
-      <div class="flex-between">
-        <span style="background:var(--safc-red); color:#fff; font-size:9px; font-weight:800; padding:2px 6px; border-radius:4px;">HOME COACH BOOKING</span>
-        <span id="travel-coach-price-pill" class="badge-gold">£12.00 Adult • £8.00 Junior</span>
-      </div>
-      <h3 id="travel-coach-title" style="font-size:16px; font-weight:800; margin-top:6px;">Sunderland vs Coventry City</h3>
-      <p id="travel-coach-subtitle" class="text-xs text-muted">Official Branch Travel • Stadium of Light</p>
-
-      <!-- Staged Draft Notice (Shown when match is DRAFT) -->
-      <div id="travel-draft-notice" style="display: none; background: #0f172a; border: 1px dashed #475569; padding: 14px; border-radius: 8px; text-align: center; margin: 10px 0;">
-        <h4 id="travel-draft-title" style="color: var(--safc-gold); font-size: 13px; margin: 0 0 6px 0;">⏳ Coach Travel Not Open Yet</h4>
-        <p id="travel-draft-msg" style="font-size: 11px; color: #94a3b8; line-height: 1.5; margin: 0;">
-          The committee is currently drafting travel logistics and coach hire quotes for this fixture. Departure timetables and seat bookings will unlock once confirmed.
-        </p>
+    <!-- SUB-PANE A: HOME BUS -->
+    <div id="travel-pane-home">
+      <div class="card">
+        <label class="form-label" for="member-home-fixture-select">Select Home Match Fixture</label>
+        <select id="member-home-fixture-select" class="form-select" onchange="window.handleMemberFixtureSelect(this.value)"></select>
       </div>
 
-      <!-- Live Booking Controls (Hidden when in Draft) -->
-      <div id="travel-active-booking-controls">
-        <div style="background:#0f172a; padding:8px; border-radius:6px; margin:8px 0; font-size:11px;">
-          <div style="display:flex; justify-content:space-between; margin-bottom:4px;">
-            <span id="travel-bus-count-label">Fleet: 1 Coach</span>
-            <span id="seats-status" style="color:var(--green);">42 / 53 Booked</span>
-          </div>
-          <div style="height:4px; background:#334155; border-radius:2px;">
-            <div id="seats-bar" style="width:79%; height:100%; background:var(--safc-red);"></div>
-          </div>
+      <div class="card hero-bus-card">
+        <div class="flex-between" style="gap:6px; flex-wrap:wrap; margin-bottom:8px;">
+          <span id="travel-bus-status-pill" class="status-pill status-pill-primary">HOME BUS</span>
+          <span id="travel-coach-price-pill" class="status-pill status-pill-gold tabular-nums">£12.00 Adult • £8.00 Junior</span>
+        </div>
+        <h3 id="travel-coach-title" class="hero-match-title">Sunderland vs Hull City</h3>
+        <p id="travel-coach-subtitle" class="hero-match-meta">Official Branch Travel • Stadium of Light</p>
+
+        <!-- Non-member +£5 surcharge / Member status notice -->
+        <div id="travel-membership-rate-banner" class="surface-inset" style="display:none; margin-top:10px;"></div>
+
+        <!-- Staged Draft Notice (Shown when match is DRAFT / CLOSED) -->
+        <div id="travel-draft-notice" class="surface-inset empty-state-box" style="display: none; margin-top:12px;">
+          <span class="status-pill status-pill-muted" style="margin-bottom:8px;">CLOSED</span>
+          <h4 id="travel-draft-title" style="font-size:15px; font-weight:800; margin:0 0 6px;">Coach Travel Not Open Yet</h4>
+          <p id="travel-draft-msg" class="text-xs text-muted" style="line-height:1.5; margin:0;">
+            The committee is currently confirming coach logistics for this fixture. Seat bookings will open shortly.
+          </p>
         </div>
 
-        <!-- Confirmed Bookings for this Match -->
-        <div id="my-active-bookings-summary" style="margin-bottom:10px;"></div>
-
-        <!-- Party Selection Box -->
-        <div id="booking-party-selection-section" style="background:#1e293b; padding:10px; border-radius:8px; margin-bottom:10px; border:1px solid #334155;">
-          <label class="form-label" style="color:var(--safc-gold); font-size:11px; margin-bottom:6px;">👥 Select Passengers for Coach</label>
-          <div id="party-passengers-list" style="margin-bottom:8px;"></div>
-
-          <div style="position:relative; margin-bottom:6px;">
-            <label class="form-label" style="font-size:9px;">Add Another Branch Member</label>
-            <div style="display:flex; gap:4px;">
-              <input type="text" id="party-search-member-input" class="form-input" placeholder="Type name or member #..." autocomplete="off" style="font-size:11px; padding:5px;" oninput="window.handlePartyMemberSearch(this.value)" />
+        <!-- Live Booking Summary & Sheet Trigger (Hidden when in Draft) -->
+        <div id="travel-active-booking-controls" style="margin-top:12px;">
+          <div class="surface-inset" style="margin-bottom:12px;">
+            <div class="flex-between" style="margin-bottom:6px; font-size:12px;">
+              <span id="travel-bus-count-label" style="font-weight:700;">Fleet: 1 Coach</span>
+              <span id="seats-status" class="tabular-nums" style="color:var(--green); font-weight:800;">0 / 53 Public Seats</span>
             </div>
-            <div id="party-member-autocomplete-box" class="autocomplete-dropdown" style="display:none;"></div>
-          </div>
-
-          <div style="margin-bottom:8px;">
-            <label class="form-label" style="font-size:9px;">Add Non-Member Guest</label>
-            <div style="display:flex; gap:4px;">
-              <input type="text" id="party-guest-name-input" class="form-input" placeholder="Guest Full Name..." autocomplete="off" style="font-size:11px; padding:5px; flex:2;" />
-              <select id="party-guest-type-select" class="form-select" style="font-size:11px; padding:5px; flex:1;">
-                <option value="Adult">Adult</option>
-                <option value="Junior">Junior</option>
-              </select>
-              <button class="btn btn-outline btn-sm" style="font-size:10px;" onclick="window.addPartyGuestPassenger()">+ Add</button>
+            <div class="progress-track">
+              <div id="seats-bar" class="progress-fill" style="width:0%;"></div>
             </div>
           </div>
 
-          <div class="form-group" style="margin-bottom:6px;">
-            <label class="form-label">Pick-up Location</label>
-            <select id="booking-stop" class="form-select" onchange="window.updatePartyStopSelection()"></select>
-          </div>
+          <!-- Confirmed Bookings for this Match -->
+          <div id="my-active-bookings-summary" style="margin-bottom:12px;"></div>
 
-          <!-- Optional Bus Preference (Single Pool Booking) -->
-          <div id="booking-bus-preference-group" class="form-group" style="margin-bottom:8px;">
-            <label class="form-label" for="booking-bus-preference">Bus Preference (Optional)</label>
-            <select id="booking-bus-preference" class="form-select" onchange="window.updatePartyFareCalculation()">
-              <option value="none">No Preference</option>
-              <option value="1">Bus 1</option>
-              <option value="2">Bus 2</option>
-            </select>
-            <div id="booking-bus-preference-note" style="font-size:9px; color:#94a3b8; margin-top:4px; line-height:1.35;">
-              Bus preference is not guaranteed if another bus also serves your pick-up point.
-            </div>
-          </div>
-
-          <!-- Admin-Only Reserved Seat Booking Option -->
-          <div id="booking-admin-reserved-group" style="display:none; background:#0f172a; border:1px solid var(--safc-gold); padding:7px 9px; border-radius:6px; margin-bottom:8px;">
-            <label style="display:flex; align-items:center; gap:8px; font-size:10px; color:var(--safc-gold); cursor:pointer; font-weight:700;">
-              <input type="checkbox" id="booking-use-admin-reserved" onchange="window.updatePartyFareCalculation()" />
-              <span id="booking-admin-reserved-label">🛡️ Book into Admin Reserved Seat(s)</span>
-            </label>
-          </div>
-
-          <div id="party-fare-breakdown" style="background:#0f172a; padding:6px 8px; border-radius:4px; font-size:11px; margin-bottom:8px;">
-            Total Fare: <strong id="party-total-fare-text" style="color:var(--safc-gold);">£0.00</strong>
-          </div>
-
-          <button id="btn-book-seat" class="btn btn-red btn-sm" style="width:100%;" onclick="window.openBookingModal()">Book Coach Seat(s)</button>
+          <button type="button" id="btn-open-booking-sheet" class="btn btn-red" onclick="window.openBottomSheet('sheet-home-bus-booking')">
+            Book Coach Seat(s)
+          </button>
         </div>
       </div>
     </div>
 
-    <!-- Card 3: Away Match Ticket Application & Season Selector Card -->
-    <div class="card">
-      <div class="flex-between">
-        <span style="background:#4338ca; color:#fff; font-size:9px; font-weight:800; padding:2px 6px; border-radius:4px;">AWAY MATCH TICKETS</span>
-        <span class="text-xs text-muted">Committee Allocation</span>
-      </div>
-      <h3 style="font-size:16px; font-weight:800; margin-top:6px;">Season Away Fixture Selector</h3>
-      <p class="text-xs text-muted mb-2">Register interest for branch away allocations. Committee assigns tickets manually once club quota is confirmed.</p>
-      
-      <div class="form-group">
-        <label class="form-label">Select Away Fixture</label>
-        <select id="member-away-game-select" class="form-select" onchange="renderMemberAwayView()"></select>
+    <!-- SUB-PANE B: AWAY MATCH EOI -->
+    <div id="travel-pane-away" style="display:none;">
+      <div class="card">
+        <div class="flex-between" style="margin-bottom:8px;">
+          <span class="status-pill status-pill-info">AWAY MATCH EOI</span>
+          <span class="text-xs text-muted">Committee Allocation</span>
+        </div>
+        <h3 class="section-title">Away Fixture Expressions of Interest</h3>
+        <p class="text-xs text-muted mb-2">Register interest for branch away allocations. Committee assigns tickets manually once club quota is confirmed.</p>
+
+        <div class="form-group" style="margin-bottom:0;">
+          <label class="form-label" for="member-away-game-select">Select Away Fixture</label>
+          <select id="member-away-game-select" class="form-select" onchange="renderMemberAwayView()"></select>
+        </div>
       </div>
 
-      <div id="member-away-status-card" class="admin-card mt-2"></div>
+      <div id="member-away-status-card" class="card"></div>
     </div>
-
   </section>
 
- <!-- VIEW 3: FUNDRAISER (MATCHDAY FOOTBALL CARD) -->
- <section id="view-fundraising" class="tab-view">
-  <!-- Top Info Box (You can freely overtype any wording inside this card) -->
-  <div class="card" style="background:linear-gradient(135deg, #1e293b 0%, #0f172a 100%); border-left:4px solid var(--safc-gold);">
-    <div class="flex-between">
-      <div>
-        <span style="font-size:9px; font-weight:800; color:var(--safc-gold); letter-spacing:0.8px; text-transform:uppercase;">OFFICIAL BRANCH FUNDRAISING</span>
-        <h2 style="font-size:17px; font-weight:900; margin-top:2px;">Matchday Football Card</h2>
+  <!-- 4. CARDS (MATCHDAY FOOTBALL CARD FUNDRAISER) -->
+  <section id="view-fundraising" class="tab-view">
+    <div class="card">
+      <div class="flex-between" style="margin-bottom:6px;">
+        <span class="status-pill status-pill-gold">OFFICIAL FUNDRAISER</span>
+        <span id="card-sold-summary" class="status-pill status-pill-muted tabular-nums">0 / 40 Claimed</span>
       </div>
-      <span class="badge-gold" style="padding:4px 8px; font-size:9px;">100% Branch Funded</span>
-    </div>
-    <p class="text-xs text-muted mt-2">All profits directly subsidize branch travel and junior member initiatives.</p>
-  </div>
 
-  <!-- Bottom Scratch Card Box (With Dynamic IDs for Title, Subtext & Prize) -->
-  <div class="card">
-    <div class="flex-between" style="margin-bottom:8px;">
-      <span class="badge-red" style="padding:3px 8px; font-size:9px;">MATCHDAY SPECIAL</span>
-      <span id="card-sold-summary" class="badge-gold" style="padding:3px 8px; font-size:9px;">0 / 40 Claimed</span>
-    </div>
-
-    <div style="display:flex; justify-content:space-between; align-items:flex-end; margin-bottom:12px;">
-      <div>
-        <h3 id="football-card-heading" style="font-size:16px; font-weight:900;">40-Team Scratch Card</h3>
-        <p id="football-card-subtext" class="text-xs text-muted">£2.00 per team • £40 to winner • £40 to branch funds</p>
-      </div>
-      <div style="text-align:right;">
-        <span style="font-size:9px; color:var(--text-muted); font-weight:700; display:block;">WINNER PRIZE</span>
-        <strong id="football-card-prize-amount" style="font-size:16px; color:var(--green); font-weight:900;">£40.00</strong>
-      </div>
-    </div>
-
-    <!-- Dynamic Team Squares Grid -->
-    <div id="football-grid" class="grid-40"></div>
-
-    <!-- Bottom Claim Bar -->
-    <div style="margin-top:12px; padding-top:10px; border-top:1px solid #334155; display:flex; justify-content:space-between; align-items:center; gap:10px;">
-      <div id="football-selected-team-name" style="font-size:11px;">
-        Select available team(s)
-        <div style="font-size:10px; color:#94a3b8;">£2.00 per square</div>
-      </div>
-      <button id="btn-claim-football-team" class="btn btn-gold btn-sm" style="min-width:130px;" onclick="window.confirmFootballTeamPurchase()" disabled>
-        Claim Teams
-      </button>
-    </div>
-  </div>
-</section>
-
-  <!-- 5. COMMS -->
-  <section id="view-comms" class="tab-view">
-    <div style="display:flex; gap:4px; margin-bottom:12px;">
-      <button id="btn-sub-bus" class="btn btn-gold btn-sm" style="flex:1; position:relative;" onclick="switchCommsSubTab('bus')">
-        <span>🚌 Bus Chat</span>
-        <span id="sub-bus-badge" class="badge-red" style="display:none; margin-left:4px;">0</span>
-      </button>
-      <button id="btn-sub-dm" class="btn btn-outline btn-sm" style="flex:1; position:relative;" onclick="switchCommsSubTab('dm')">
-        <span>💬 Private DMs</span>
-        <span id="sub-dm-badge" class="badge-red" style="display:none; margin-left:4px;">0</span>
-      </button>
-      <button id="btn-sub-desk" class="btn btn-outline btn-sm" style="flex:1; position:relative;" onclick="switchCommsSubTab('desk')">
-        <span>🛡️ Helpdesk</span>
-        <span id="sub-helpdesk-badge" style="display:none; font-size:9px; margin-left:4px; font-weight:800;"></span>
-      </button>
-    </div>
-
-    <div id="comms-sub-bus" class="card" style="padding:10px;">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+      <div class="flex-between" style="align-items:flex-end; margin-bottom:14px; gap:10px;">
         <div>
-          <strong id="bus-chat-match-title" style="font-size:12px;">Matchday Bus Chat</strong>
-          <div style="font-size:9px; color:var(--safc-gold); font-weight:700;">EPHEMERAL • AUTO-EXPIRES 24H POST-MATCH</div>
+          <h2 id="football-card-heading" class="hero-match-title" style="margin-bottom:2px;">Matchday Football Card</h2>
+          <p id="football-card-subtext" class="text-xs text-muted tabular-nums">£2.00 per team • £40 to winner • £40 to branch funds</p>
         </div>
-        <div id="bus-chat-admin-actions" style="display:none;">
-          <button class="btn btn-outline btn-sm" style="padding:2px 8px; font-size:9px; color:#f87171; border-color:#ef4444;" onclick="window.adminPurgeMatchdayChat()">🧹 Purge Chat</button>
+        <div style="text-align:right; flex-shrink:0;">
+          <span class="info-tile-label">Winner Prize</span>
+          <strong id="football-card-prize-amount" class="wallet-amount tabular-nums" style="color:var(--green);">£40.00</strong>
         </div>
       </div>
-      <div id="bus-chat-status-notice" style="margin-bottom:6px;"></div>
-      <div id="bus-chat-messages" style="background:#0f172a; padding:10px; border-radius:8px; height:180px; overflow-y:auto; margin-bottom:8px;"></div>
-      <div style="display:flex; gap:6px;">
-        <input type="text" id="bus-chat-input" class="form-input" placeholder="Message coach passengers..." autocomplete="off" />
-        <button id="bus-chat-send-btn" class="btn btn-red btn-sm" onclick="sendMatchdayBusMessage()">Send</button>
+
+      <!-- Dynamic Team Squares Grid -->
+      <div id="football-grid" class="grid-40"></div>
+
+      <!-- Bottom Claim Bar -->
+      <div class="card-claim-footer">
+        <div id="football-selected-team-name" class="text-xs tabular-nums">
+          Select available team(s)
+          <div class="text-muted">£2.00 per square</div>
+        </div>
+        <button id="btn-claim-football-team" class="btn btn-gold btn-sm" style="min-width:136px;" onclick="window.confirmFootballTeamPurchase()" disabled>
+          Claim Teams
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 5. COMMS HUB (OPENED FROM TOP-RIGHT INBOX ICON) -->
+  <section id="view-comms" class="tab-view">
+    <div class="section-header-row" style="margin-top:0; margin-bottom:10px;">
+      <strong class="section-title" style="margin:0;">Comms Hub</strong>
+      <span class="text-xs text-muted">Branch Inbox</span>
+    </div>
+
+    <div class="segmented-control segmented-3" role="tablist" aria-label="Comms Sections">
+      <button type="button" id="btn-sub-news" class="segmented-btn active" role="tab" onclick="switchCommsSubTab('news')">
+        <span>Announcements</span>
+        <span id="sub-news-badge" class="badge-red" style="display:none;">0</span>
+      </button>
+      <button type="button" id="btn-sub-messages" class="segmented-btn" role="tab" onclick="switchCommsSubTab('messages')">
+        <span>Messages</span>
+        <span id="sub-messages-badge" class="badge-red" style="display:none;">0</span>
+      </button>
+      <button type="button" id="btn-sub-desk" class="segmented-btn" role="tab" onclick="switchCommsSubTab('desk')">
+        <span>Helpdesk</span>
+        <span id="sub-helpdesk-badge" style="display:none; font-size:10px; font-weight:800;"></span>
+      </button>
+    </div>
+
+    <!-- Comms Segment 1: Official Branch Announcements -->
+    <div id="comms-sub-news">
+      <div id="comms-announcements-feed"></div>
+    </div>
+
+    <!-- Comms Segment 2: Messages (Bus Chat + Private DMs) -->
+    <div id="comms-sub-messages" style="display:none;">
+      <div class="sub-pill-row" style="margin-bottom:10px;">
+        <button type="button" id="btn-sub-bus" class="btn btn-gold btn-sm" style="flex:1;" onclick="switchCommsSubTab('bus')">
+          <span>🚌 Bus Chat</span>
+          <span id="sub-bus-badge" class="badge-red" style="display:none;">0</span>
+        </button>
+        <button type="button" id="btn-sub-dm" class="btn btn-outline btn-sm" style="flex:1;" onclick="switchCommsSubTab('dm')">
+          <span>✉️ Private DMs</span>
+          <span id="sub-dm-badge" class="badge-red" style="display:none;">0</span>
+        </button>
+      </div>
+
+      <div id="comms-sub-bus" class="card">
+        <div class="flex-between" style="margin-bottom:8px;">
+          <div>
+            <strong id="bus-chat-match-title" style="font-size:14px;">Matchday Bus Chat</strong>
+            <div class="text-xs text-muted">Auto-expires 24h post-match</div>
+          </div>
+          <div id="bus-chat-admin-actions" style="display:none;">
+            <button type="button" class="btn btn-outline btn-sm" style="color:#ef4444; border-color:#ef4444;" onclick="window.adminPurgeMatchdayChat()">Purge</button>
+          </div>
+        </div>
+        <div id="bus-chat-status-notice" style="margin-bottom:8px;"></div>
+        <div id="bus-chat-messages" class="chat-feed-box"></div>
+        <div style="display:flex; gap:8px;">
+          <input type="text" id="bus-chat-input" class="form-input" placeholder="Message coach passengers..." autocomplete="off" />
+          <button type="button" id="bus-chat-send-btn" class="btn btn-red btn-sm" onclick="sendMatchdayBusMessage()">Send</button>
+        </div>
+      </div>
+
+      <div id="comms-sub-dm" class="card" style="display:none;">
+        <strong style="font-size:14px; display:block; margin-bottom:8px;">Direct Member Messaging</strong>
+        <div id="dm-threads-container"></div>
       </div>
     </div>
 
-    <div id="comms-sub-dm" class="card" style="display:none; padding:10px;">
-      <strong style="font-size:12px; display:block; margin-bottom:6px;">Direct Member Messaging</strong>
-      <div id="dm-threads-container"></div>
-    </div>
-
-    <div id="comms-sub-desk" class="card" style="display:none; padding:10px;">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-        <strong style="font-size:12px;">Branch Helpdesk & Mailbox</strong>
-        <span style="font-size:9px; color:var(--text-muted);">Threaded History</span>
+    <!-- Comms Segment 3: Committee Helpdesk -->
+    <div id="comms-sub-desk" class="card" style="display:none;">
+      <div class="flex-between" style="margin-bottom:10px;">
+        <strong style="font-size:14px;">Committee Helpdesk</strong>
+        <span class="text-xs text-muted">Threaded Support</span>
       </div>
-      <div id="helpdesk-threads-list" style="margin-bottom:12px;"></div>
-      <div style="background:#0f172a; padding:10px; border-radius:8px; border:1px solid #334155;">
-        <strong style="font-size:11px; display:block; margin-bottom:6px;">Contact the Committee</strong>
+      <div id="helpdesk-threads-list" style="margin-bottom:14px;"></div>
+      <div class="surface-inset">
+        <strong style="font-size:13px; display:block; margin-bottom:8px;">New Helpdesk Query</strong>
         <div class="form-group">
-          <label class="form-label">Query Category</label>
+          <label class="form-label" for="helpdesk-topic">Category</label>
           <select id="helpdesk-topic" class="form-select">
-            <option value="Travel">Coach Travel & Stops</option>
-            <option value="Tickets">Match Tickets & Away Games</option>
-            <option value="Finance">Membership & Wallet Funds</option>
+            <option value="Travel">Coach Travel &amp; Stops</option>
+            <option value="Tickets">Match Tickets &amp; Away Games</option>
+            <option value="Finance">Membership &amp; Wallet Funds</option>
             <option value="General">General Inquiries</option>
           </select>
         </div>
         <div class="form-group">
-          <label class="form-label">Your Message</label>
-          <textarea id="helpdesk-query" class="form-input" autocomplete="off" style="height:60px;" placeholder="Message on-call committee volunteers..."></textarea>
+          <label class="form-label" for="helpdesk-query">Your Message</label>
+          <textarea id="helpdesk-query" class="form-input" autocomplete="off" style="min-height:72px;" placeholder="Message on-call committee volunteers..."></textarea>
         </div>
-        <button class="btn btn-red btn-sm" onclick="submitMemberHelpdeskTicket()">Submit Query to Committee</button>
+        <button type="button" class="btn btn-red" onclick="submitMemberHelpdeskTicket()">Submit Query to Committee</button>
       </div>
     </div>
   </section>
 
-  <!-- 6. MY PASS & MEMBER PROFILE -->
+  <!-- 6. PROFILE (OPENED FROM TOP-RIGHT PROFILE ICON — NO QR PASS) -->
   <section id="view-profile" class="tab-view">
-    <!-- Card 1: Editable Member Profile Card -->
-    <div class="card" style="border-top:3px solid var(--safc-gold);">
+
+    <!-- Card 1: PROMINENT ANNUAL MEMBERSHIP STATUS CARD -->
+    <div id="profile-membership-status-card" class="card membership-status-card">
+      <div class="flex-between" style="gap:8px; margin-bottom:8px;">
+        <div>
+          <span class="section-eyebrow" id="profile-membership-season">2026/27 ANNUAL MEMBERSHIP</span>
+          <h2 class="section-title" style="margin:2px 0 0;">Membership Status</h2>
+        </div>
+        <span id="profile-membership-pill" class="status-pill status-pill-success">PAID • ACTIVE</span>
+      </div>
+      <div id="profile-membership-meta" class="text-xs text-muted tabular-nums" style="margin-bottom:8px;">
+        Adult Membership • Valid until 2027-07-31
+      </div>
+      <p id="profile-membership-note" class="membership-benefits-note">
+        Paid / Active members receive standard member bus prices and Away Match EOI access. Unpaid / Inactive accounts incur a +£5 per seat surcharge on Home Buses and cannot register Away EOI or access active-member-only features.
+      </p>
+      <button type="button" id="profile-membership-renew-btn" class="btn btn-gold" style="display:none; margin-top:10px;" onclick="window.payMyAnnualSubs()">
+        Pay Annual Membership Subs
+      </button>
+    </div>
+
+    <!-- Card 2: Member Identity & Details (NO QR Code) -->
+    <div class="card">
       <div class="profile-header-card">
         <div class="profile-avatar-container">
           <img id="profile-avatar-preview" class="profile-avatar-img" src="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='72' height='72' viewBox='0 0 24 24' fill='%2394a3b8'><path d='M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z'/></svg>" alt="Avatar" />
-          <div class="profile-avatar-badge" onclick="document.getElementById('profile-avatar-file-input').click()">📷</div>
+          <button type="button" class="profile-avatar-badge" onclick="document.getElementById('profile-avatar-file-input').click()" aria-label="Change profile photo">📷</button>
           <input type="file" id="profile-avatar-file-input" accept="image/*" style="display:none;" onchange="window.handleProfilePhotoUpload(event)" />
         </div>
-        <div style="flex:1;">
-          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
-            <span style="font-size:9px; font-weight:800; color:var(--safc-gold);">BRANCH MEMBER IDENTITY</span>
-            <div id="profile-pass-crest-badge" class="club-crest-slot" style="width:28px; height:28px; border-radius:50%; border:1.5px solid var(--safc-gold); background:#0f172a; display:flex; align-items:center; justify-content:center; overflow:hidden; font-size:8px; font-weight:900; color:var(--safc-gold); flex-shrink:0;">SAFC</div>
+        <div style="flex:1; min-width:0;">
+          <div class="flex-between" style="gap:8px;">
+            <span class="section-eyebrow">BRANCH MEMBER</span>
+            <div id="profile-pass-crest-badge" class="club-crest-slot profile-crest-mini">SAFC</div>
           </div>
-          <h2 id="card-name" style="font-size:16px; font-weight:800; margin:2px 0;">Gary Miller</h2>
-          <div id="card-no" style="font-size:11px; color:var(--text-muted);">Member #COX-084</div>
-          <button id="btn-remove-profile-photo" type="button" class="btn btn-outline btn-sm" style="display:none; margin-top:6px; padding:2px 8px; font-size:9px; color:#f87171; border-color:#ef4444;" onclick="window.removeMemberProfilePhoto()">🗑️ Remove Photo</button>
+          <h3 id="card-name" style="font-size:17px; font-weight:800; margin:2px 0;">Gary Miller</h3>
+          <div id="card-no" class="text-xs text-muted tabular-nums">Member #COX-084</div>
+          <button id="btn-remove-profile-photo" type="button" class="btn btn-outline btn-sm" style="display:none; margin-top:6px; color:#ef4444; border-color:#ef4444;" onclick="window.removeMemberProfilePhoto()">Remove Photo</button>
         </div>
       </div>
 
-      <!-- Editable Designatory & Safety Details -->
-      <div style="background:#0f172a; padding:10px; border-radius:6px; margin-bottom:10px; border:1px solid #334155;">
-        <strong style="font-size:11px; color:var(--safc-gold); display:block; margin-bottom:8px;">✏️ Edit Member Profile Details</strong>
+      <div class="surface-inset">
+        <strong style="font-size:12px; display:block; margin-bottom:8px;">Member Contact &amp; Safety Details</strong>
 
-        <div class="form-group" style="margin-bottom:6px;">
-          <label class="form-label" style="font-size:9px;">Branch Nickname / Known As (Optional)</label>
-          <input type="text" id="profile-edit-nickname" class="form-input" autocomplete="off" placeholder="e.g. Gaz" style="font-size:11px; padding:5px;" />
+        <div class="form-group">
+          <label class="form-label" for="profile-edit-nickname">Branch Nickname / Known As</label>
+          <input type="text" id="profile-edit-nickname" class="form-input" autocomplete="off" placeholder="e.g. Gaz" />
         </div>
 
-        <div class="form-group" style="margin-bottom:6px;">
-          <label class="form-label" style="font-size:9px;">Matchday Mobile Number</label>
-          <input type="tel" id="profile-edit-phone" class="form-input" autocomplete="off" placeholder="e.g. 07700 900123" style="font-size:11px; padding:5px;" />
+        <div class="form-group">
+          <label class="form-label" for="profile-edit-phone">Matchday Mobile Number</label>
+          <input type="tel" id="profile-edit-phone" class="form-input" autocomplete="off" placeholder="e.g. 07700 900123" />
         </div>
 
-        <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-bottom:8px;">
-          <div>
-            <label class="form-label" style="font-size:9px;">Emergency Contact Name</label>
-            <input type="text" id="profile-edit-emergency-name" class="form-input" autocomplete="off" placeholder="Next of Kin / Parent" style="font-size:11px; padding:5px;" />
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label class="form-label" for="profile-edit-emergency-name">Emergency Contact</label>
+            <input type="text" id="profile-edit-emergency-name" class="form-input" autocomplete="off" placeholder="Next of Kin" />
           </div>
-          <div>
-            <label class="form-label" style="font-size:9px;">Emergency Phone</label>
-            <input type="tel" id="profile-edit-emergency-phone" class="form-input" autocomplete="off" placeholder="Emergency Number" style="font-size:11px; padding:5px;" />
+          <div class="form-group">
+            <label class="form-label" for="profile-edit-emergency-phone">Emergency Phone</label>
+            <input type="tel" id="profile-edit-emergency-phone" class="form-input" autocomplete="off" placeholder="Phone Number" />
           </div>
         </div>
 
-        <button class="btn btn-gold btn-sm" style="width:100%; font-size:10px;" onclick="window.saveMemberProfile()">💾 Save Profile Details</button>
+        <button type="button" class="btn btn-gold btn-sm" style="width:100%;" onclick="window.saveMemberProfile()">Save Profile Details</button>
       </div>
-
-      <button class="btn btn-outline" onclick="openSettingsDrawer()" style="width:100%; margin-bottom:8px; border-color:var(--safc-gold); color:var(--safc-gold); justify-content:space-between;">
-        <span>⚙️ App Settings & Privacy</span>
-        <span id="settings-summary-pill" style="font-size:11px; color:var(--text-muted); font-weight:600;">Medium • Theme ➔</span>
-      </button>
-
-      <button class="btn btn-outline btn-sm" onclick="handleLogout()" style="width:100%;">Log Out</button>
     </div>
 
-    <!-- Card 3: Family & Safeguarding / Friends & Family Network -->
+    <!-- Card 3: APPEARANCE — SURFACE THEME (LIGHT/DARK/GLASS) + ALL 10 HISTORIC SAFC STRIPS -->
+    <div id="profile-appearance-card" class="card">
+      <div class="flex-between" style="margin-bottom:8px;">
+        <div>
+          <span class="section-eyebrow">APPEARANCE</span>
+          <h3 class="section-title" style="margin:2px 0 0;">Theme &amp; Historic SAFC Strip</h3>
+        </div>
+        <span id="theme-badge-label" class="status-pill status-pill-gold">1990 Vaux Home</span>
+      </div>
+
+      <!-- A) Surface Mode Selector -->
+      <label class="form-label">Surface Mode</label>
+      <div class="segmented-control segmented-3" role="radiogroup" aria-label="Surface Mode" style="margin-bottom:14px;">
+        <button type="button" id="btn-surface-light" class="segmented-btn" onclick="window.setSurfaceTheme('light')">☀️ Light</button>
+        <button type="button" id="btn-surface-dark" class="segmented-btn active" onclick="window.setSurfaceTheme('dark')">🌙 Dark</button>
+        <button type="button" id="btn-surface-glass" class="segmented-btn" onclick="window.setSurfaceTheme('glass')">✨ Glass</button>
+      </div>
+
+      <!-- B) Preserved 10 Historic SAFC Strip Colour Schemes -->
+      <div class="form-group" style="margin-bottom:8px;">
+        <label class="form-label" for="theme-kit-select">Historic SAFC Strip Palette</label>
+        <select id="theme-kit-select" class="form-select" onchange="window.handleThemeSelectChange(this.value)">
+          <option value="1990-vaux-home">1. 1990 Vaux Home (Roker Scarlet, White &amp; Amber)</option>
+          <option value="1990-vaux-away">2. 1990 Vaux Away (White &amp; Blue Chevrons)</option>
+          <option value="1986-patrick-away">3. 1986 Patrick Away (Canary Yellow &amp; Black)</option>
+          <option value="1992-fa-cup-away">4. 1992 FA Cup Final Away (Retro Turquoise &amp; Cherry)</option>
+          <option value="1994-avec-gk">5. 1994 Avec Goalkeeper (Neon Yellow &amp; Cobalt Mosaic)</option>
+          <option value="1998-lambtons-away">6. 1998 Lambton's Away (105-Point Navy &amp; Gold Ale)</option>
+          <option value="2000-reg-vardy">7. 2000 Reg Vardy Home (Super Kev Premier Crimson)</option>
+          <option value="2023-stealth-third">8. 2023 Stealth Third (Blackout Graphite &amp; Volt Neon)</option>
+          <option value="2024-mining-heritage">9. 2024 Mining Heritage (Durham Pithead Navy &amp; Cyan)</option>
+          <option value="2026-hummel-elvis">10. 2026 Hummel Elvis Away (Bubblegum Terrace Pink)</option>
+        </select>
+      </div>
+
+      <div id="theme-swatch-box" class="strip-swatch-bar">
+        <div id="swatch-c1" style="flex:2; background:#dc2626;"></div>
+        <div id="swatch-c2" style="flex:1; background:#ffffff;"></div>
+        <div id="swatch-c3" style="flex:1; background:#f59e0b;"></div>
+      </div>
+
+      <div id="strip-swatch-grid" class="strip-chip-grid" aria-label="Quick Historic Strip Selector"></div>
+    </div>
+
+    <!-- Card 4: Family & Safeguarding Network -->
     <div class="card">
       <div class="flex-between" style="margin-bottom:8px;">
-        <strong style="font-size:12px;">Family &amp; Safeguarding Network</strong>
-        <span style="font-size:10px; color:var(--safc-gold);">Verified Connections</span>
+        <strong style="font-size:14px;">Family &amp; Safeguarding</strong>
+        <span class="status-pill status-pill-gold">UK GDPR</span>
       </div>
-      <p class="text-xs text-muted mb-2">Linked accounts can be booked for coach travel and away tickets. Children under 18 must be linked to a guardian.</p>
-      
+      <p class="text-xs text-muted mb-2">Linked accounts can be booked for coach travel and away tickets. Children under 18 must be linked to an adult guardian.</p>
+
       <div id="fnf-manager-list"></div>
 
       <!-- Adult-Only Under-18 Child Invite Code Generator (UK GDPR) -->
-      <div id="parent-invite-code-section" style="display:none; border-top:1px solid #334155; padding-top:10px; margin-top:10px; margin-bottom:10px;">
+      <div id="parent-invite-code-section" class="surface-inset" style="display:none; margin-top:10px; margin-bottom:10px;">
         <div class="flex-between" style="margin-bottom:4px;">
-          <strong style="font-size:11px; color:var(--safc-gold);">🛡️ Under-18 Child Invite Code</strong>
-          <span style="font-size:9px; color:#94a3b8;">UK GDPR Private Link</span>
+          <strong style="font-size:12px;">🛡️ Under-18 Child Invite Code</strong>
+          <span class="text-xs text-muted">One-time code</span>
         </div>
-        <p class="text-xs text-muted" style="margin-bottom:8px; line-height:1.35;">
-          Registering a child under 18? Generate a one-time invite code below and enter it during their sign-up. No member names are exposed on the registration form.
+        <p class="text-xs text-muted" style="margin-bottom:8px; line-height:1.4;">
+          Generate a private invite code below and enter it during your child's U18 sign-up. No member names are exposed on the registration form.
         </p>
         <div id="parent-active-invite-code-display" style="margin-bottom:8px;"></div>
-        <button type="button" id="btn-generate-child-invite" class="btn btn-gold btn-sm" style="width:100%;" onclick="window.generateChildInviteCode()">🎟️ Generate Child Invite Code</button>
+        <button type="button" id="btn-generate-child-invite" class="btn btn-gold btn-sm" style="width:100%;" onclick="window.generateChildInviteCode()">Generate Child Invite Code</button>
       </div>
 
-      <div style="border-top:1px solid #334155; padding-top:8px; margin-top:8px;">
-        <label class="form-label">Link Another Branch Member</label>
+      <div style="border-top:1px solid var(--surface-border); padding-top:10px; margin-top:10px;">
+        <label class="form-label" for="fnf-search-input">Link Another Branch Member</label>
         <div style="display:flex; gap:6px; position:relative;">
           <div style="flex:2; position:relative;">
-            <input type="text" id="fnf-search-input" class="form-input" placeholder="Type member name or number..." autocomplete="off" style="font-size:11px;" oninput="window.handleFnFMemberSearch(this.value)" />
+            <input type="text" id="fnf-search-input" class="form-input" placeholder="Type member name or #..." autocomplete="off" oninput="window.handleFnFMemberSearch(this.value)" />
             <div id="fnf-autocomplete-box" class="autocomplete-dropdown" style="display:none;"></div>
           </div>
-          <select id="fnf-relation-select" class="form-select" style="flex:1; font-size:11px;">
+          <select id="fnf-relation-select" class="form-select" style="flex:1;">
             <option value="Friend">Friend</option>
             <option value="Family">Family</option>
             <option value="Child">Child (U18)</option>
           </select>
         </div>
-        <button class="btn btn-outline btn-sm mt-2" style="width:100%;" onclick="window.requestMemberLink()">+ Send Link Request</button>
+        <button type="button" class="btn btn-outline btn-sm mt-2" style="width:100%;" onclick="window.requestMemberLink()">+ Send Link Request</button>
       </div>
     </div>
 
-    <!-- Card 4: Financial Statement & Ledger -->
+    <!-- Card 5: Notifications, Accessibility & Privacy Settings -->
+    <div class="card">
+      <div class="flex-between" style="margin-bottom:8px;">
+        <strong style="font-size:14px;">Notifications, Privacy &amp; Accessibility</strong>
+        <span id="settings-summary-pill" class="text-xs text-muted">Settings</span>
+      </div>
+      <p class="text-xs text-muted mb-2">Manage push notification channels, text scale, sunlight high-contrast, PIN/biometric security, and UK GDPR data export.</p>
+      <button type="button" id="btn-open-settings-drawer" class="btn btn-outline" onclick="openSettingsDrawer()" style="justify-content:space-between;">
+        <span>⚙️ Notifications, Privacy &amp; App Settings</span>
+        <span>➔</span>
+      </button>
+    </div>
+
+    <!-- Card 6: Financial Statement & Ledger -->
     <div id="profile-wallet-card" class="card">
       <div class="card-title">
-        <span id="wallet-statement-title">💳 Wallet Statement</span>
-        <button class="btn btn-outline btn-sm" onclick="window.handleWalletTopUp()">+ Top Up</button>
+        <span id="wallet-statement-title">Wallet Statement</span>
+        <button type="button" class="btn btn-outline btn-sm" onclick="window.handleWalletTopUp()">+ Top Up</button>
       </div>
 
-      <div style="background:#0f172a; padding:10px; border-radius:8px; margin-bottom:10px; border:1px solid #334155;">
-        <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-bottom:6px;">
+      <div class="surface-inset" style="margin-bottom:10px;">
+        <div class="form-grid-2" style="margin-bottom:6px;">
           <div>
-            <label class="form-label" style="font-size:9px;">Category</label>
-            <select id="filter-statement-category" class="form-select" style="padding:5px; font-size:11px;" onchange="renderWalletStatement()">
+            <label class="form-label" for="filter-statement-category">Category</label>
+            <select id="filter-statement-category" class="form-select" onchange="renderWalletStatement()">
               <option value="ALL">All Categories</option>
               <option value="SUBS">Membership Subs / Dues</option>
               <option value="TOPUP">Deposits / Top-ups</option>
@@ -657,12 +740,12 @@
               <option value="CARD">Football Card</option>
               <option value="AWAY">Away Match Tickets</option>
               <option value="BONUS">Bonus Ball</option>
-              <option value="PRIZE">Winnings & Prizes</option>
+              <option value="PRIZE">Winnings &amp; Prizes</option>
             </select>
           </div>
           <div>
-            <label class="form-label" style="font-size:9px;">Movements</label>
-            <select id="filter-statement-direction" class="form-select" style="padding:5px; font-size:11px;" onchange="renderWalletStatement()">
+            <label class="form-label" for="filter-statement-direction">Movements</label>
+            <select id="filter-statement-direction" class="form-select" onchange="renderWalletStatement()">
               <option value="ALL">All Movements</option>
               <option value="IN">Money In (+Credit)</option>
               <option value="OUT">Money Out (-Debit)</option>
@@ -670,110 +753,209 @@
           </div>
         </div>
 
-        <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-bottom:6px;">
+        <div class="form-grid-2" style="margin-bottom:6px;">
           <div>
-            <label class="form-label" style="font-size:9px;">Timeframe</label>
-            <select id="filter-statement-time" class="form-select" style="padding:5px; font-size:11px;" onchange="handleStatementTimeframeChange(this.value)">
+            <label class="form-label" for="filter-statement-time">Timeframe</label>
+            <select id="filter-statement-time" class="form-select" onchange="handleStatementTimeframeChange(this.value)">
               <option value="ALL">All Time</option>
-              <option value="7D">Past 7 Days (Week)</option>
-              <option value="30D">Past 30 Days (Month)</option>
-              <option value="YEAR">This Year (365 Days)</option>
-              <option value="CUSTOM">Custom Date Range...</option>
+              <option value="7D">Past 7 Days</option>
+              <option value="30D">Past 30 Days</option>
+              <option value="YEAR">This Year</option>
+              <option value="CUSTOM">Custom Range...</option>
             </select>
           </div>
           <div>
-            <label class="form-label" style="font-size:9px;">Search</label>
-            <input type="text" id="filter-statement-search" class="form-input" autocomplete="off" placeholder="Search description..." style="padding:5px; font-size:11px;" oninput="renderWalletStatement()" />
+            <label class="form-label" for="filter-statement-search">Search</label>
+            <input type="text" id="filter-statement-search" class="form-input" autocomplete="off" placeholder="Search ledger..." oninput="renderWalletStatement()" />
           </div>
         </div>
 
-        <div id="statement-custom-date-box" style="display:none; grid-template-columns:1fr 1fr; gap:6px; margin-bottom:6px; background:#1e293b; padding:8px; border-radius:6px;">
+        <div id="statement-custom-date-box" class="form-grid-2" style="display:none; margin-bottom:6px;">
           <div>
-            <label class="form-label" style="font-size:9px;">Start Date</label>
-            <input type="date" id="filter-statement-start-date" class="form-input" style="padding:5px; font-size:11px;" onchange="renderWalletStatement()" />
+            <label class="form-label" for="filter-statement-start-date">Start Date</label>
+            <input type="date" id="filter-statement-start-date" class="form-input" onchange="renderWalletStatement()" />
           </div>
           <div>
-            <label class="form-label" style="font-size:9px;">End Date</label>
-            <input type="date" id="filter-statement-end-date" class="form-input" style="padding:5px; font-size:11px;" onchange="renderWalletStatement()" />
+            <label class="form-label" for="filter-statement-end-date">End Date</label>
+            <input type="date" id="filter-statement-end-date" class="form-input" onchange="renderWalletStatement()" />
           </div>
         </div>
 
-        <div id="statement-filtered-summary" style="display:flex; justify-content:space-between; font-size:10px; border-top:1px solid #1e293b; padding-top:6px;"></div>
-        <button class="btn btn-outline btn-sm mt-2" style="width:100%; font-size:10px;" onclick="window.exportMyStatementCSV()">📥 Extract My Full Statement (CSV)</button>
+        <div id="statement-filtered-summary" class="flex-between text-xs tabular-nums" style="border-top:1px solid var(--surface-border); padding-top:8px;"></div>
+        <button type="button" class="btn btn-outline btn-sm mt-2" style="width:100%;" onclick="window.exportMyStatementCSV()">Export Full Statement (CSV)</button>
       </div>
 
-      <div id="wallet-statement-list"></div>
+      <div id="wallet-statement-list" class="tabular-nums"></div>
     </div>
+
+    <!-- Log Out Button -->
+    <button type="button" id="btn-profile-logout" class="btn btn-outline" style="color:#ef4444; border-color:rgba(239,68,68,0.45); margin-bottom:12px;" onclick="handleLogout()">
+      Log Out
+    </button>
   </section>
 
-  <!-- BOTTOM BAR -->
-  <nav id="bottom-bar" class="bottom-nav">
-    <button id="nav-home" class="nav-item active" onclick="switchTab('view-hud', this)">
-      <span class="nav-icon">🏠</span>
+  <!-- FIXED BOTTOM NAVIGATION BAR (3 Tabs for Members: Home | Travel | Cards; 4 Tabs for Admins: + Admin) -->
+  <nav id="bottom-bar" class="bottom-nav" aria-label="Main Navigation">
+    <button type="button" id="nav-home" class="nav-item active" onclick="switchTab('view-hud', this)">
+      <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M3 10.5L12 3l9 7.5"></path>
+        <path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5"></path>
+      </svg>
       <span>Home</span>
     </button>
-    <button id="nav-travel" class="nav-item" onclick="switchTab('view-travel', this)">
-      <span class="nav-icon">🚌</span>
+
+    <button type="button" id="nav-travel" class="nav-item" onclick="switchTab('view-travel', this)">
+      <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="3" y="5" width="18" height="13" rx="3"></rect>
+        <path d="M3 11h18"></path>
+        <circle cx="7.5" cy="18.5" r="1.5"></circle>
+        <circle cx="16.5" cy="18.5" r="1.5"></circle>
+      </svg>
       <span>Travel</span>
     </button>
-    <button id="nav-fundraiser" class="nav-item" onclick="switchTab('view-fundraising', this)">
-      <span class="nav-icon">🎯</span>
-      <span>Fundraiser</span>
+
+    <button type="button" id="nav-fundraiser" class="nav-item" onclick="switchTab('view-fundraising', this)">
+      <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="3" y="4" width="18" height="16" rx="2.5"></rect>
+        <path d="M3 10h18"></path>
+        <path d="M9 4v16"></path>
+        <path d="M15 4v16"></path>
+      </svg>
+      <span>Cards</span>
     </button>
-    <button id="nav-comms" class="nav-item" onclick="switchTab('view-comms', this)">
-      <span class="nav-icon">💬</span>
-      <span>Comms</span>
-      <div class="nav-badges-wrap">
-        <span id="nav-comms-badge-red" class="badge-red" style="display:none;">0</span>
-        <span id="nav-comms-badge-gold" class="badge-gold" style="display:none;">0</span>
-      </div>
-    </button>
-    <button id="nav-profile" class="nav-item" onclick="switchTab('view-profile', this)">
-      <span class="nav-icon">🪪</span>
-      <span>My Pass</span>
-    </button>
-    <button id="nav-admin" class="nav-item" style="display:none; position:relative;" onclick="openAdminDrawer()" aria-label="Admin Panel">
-      <span class="nav-icon">🛡️</span>
+
+    <button type="button" id="nav-admin" class="nav-item" style="display:none; position:relative;" onclick="openAdminDrawer()" aria-label="Admin Panel">
+      <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M12 2l7 4v6c0 5-3.5 8.5-7 10-3.5-1.5-7-5-7-10V6l7-4z"></path>
+      </svg>
       <span>Admin</span>
-      <span id="nav-admin-badge" class="badge-red" style="display:none; position:absolute; top:2px; right:4px; font-size:9px; min-width:16px; height:16px; line-height:16px; border-radius:999px; padding:0 4px;">0</span>
+      <span id="nav-admin-badge" class="badge-red nav-admin-badge" style="display:none;">0</span>
     </button>
   </nav>
 
-  <!-- MODALS -->
-  <div id="modal-confirm" class="modal-backdrop">
-    <div class="modal-sheet">
-      <h3 id="modal-title" style="font-size: 16px; font-weight: 800; margin-bottom: 6px;">Confirm Order</h3>
-      <div id="modal-details" style="background:#0f172a; padding:10px; border-radius:8px; margin-bottom:14px; font-size:12px; line-height: 1.5;"></div>
-      <div style="display: flex; gap: 8px;">
-        <button class="btn btn-outline" style="flex:1;" onclick="closeConfirmModal()">Cancel</button>
-        <button class="btn btn-red" style="flex:1;" onclick="executeConfirmModal()">Confirm & Pay</button>
+  <!-- SLIDE-UP BOTTOM SHEET: HOME BUS SEAT BOOKING -->
+  <div id="sheet-home-bus-booking" class="modal-backdrop bottom-sheet-backdrop" role="dialog" aria-modal="true" aria-label="Book Home Bus Seats" onclick="if (event.target === this) window.closeBottomSheet('sheet-home-bus-booking')">
+    <div class="modal-sheet bottom-sheet">
+      <div class="sheet-handle"></div>
+      <div class="flex-between" style="margin-bottom:12px;">
+        <div>
+          <h3 style="font-size:16px; font-weight:800; margin:0;">Book Coach Seat(s)</h3>
+          <div id="sheet-bus-match-subtitle" class="text-xs text-muted">Select passengers, pick-up &amp; optional preference</div>
+        </div>
+        <button type="button" class="btn-close" onclick="window.closeBottomSheet('sheet-home-bus-booking')" aria-label="Close booking sheet">✕</button>
+      </div>
+
+      <div id="booking-party-selection-section">
+        <label class="form-label">Select Passengers</label>
+        <div id="party-passengers-list" style="margin-bottom:10px;"></div>
+
+        <div style="position:relative; margin-bottom:10px;">
+          <label class="form-label" for="party-search-member-input">Add Another Branch Member</label>
+          <input type="text" id="party-search-member-input" class="form-input" placeholder="Type name or member #..." autocomplete="off" oninput="window.handlePartyMemberSearch(this.value)" />
+          <div id="party-member-autocomplete-box" class="autocomplete-dropdown" style="display:none;"></div>
+        </div>
+
+        <div style="margin-bottom:10px;">
+          <label class="form-label">Add Non-Member Guest</label>
+          <div style="display:flex; gap:6px;">
+            <input type="text" id="party-guest-name-input" class="form-input" placeholder="Guest Full Name..." autocomplete="off" style="flex:2;" />
+            <select id="party-guest-type-select" class="form-select" style="flex:1;">
+              <option value="Adult">Adult</option>
+              <option value="Junior">Junior</option>
+            </select>
+            <button type="button" class="btn btn-outline btn-sm" onclick="window.addPartyGuestPassenger()">+ Add</button>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="booking-stop">Pick-up Location</label>
+          <select id="booking-stop" class="form-select" onchange="window.updatePartyStopSelection()"></select>
+        </div>
+
+        <div id="booking-bus-preference-group" class="form-group">
+          <label class="form-label" for="booking-bus-preference">Bus Preference (Optional)</label>
+          <select id="booking-bus-preference" class="form-select" onchange="window.updatePartyFareCalculation()">
+            <option value="none">No Preference</option>
+            <option value="1">Bus 1</option>
+            <option value="2">Bus 2</option>
+          </select>
+          <div id="booking-bus-preference-note" class="text-xs text-muted" style="margin-top:4px; line-height:1.4;">
+            Bus preference is not guaranteed if another bus also serves your pick-up point.
+          </div>
+        </div>
+
+        <div id="booking-admin-reserved-group" class="surface-inset" style="display:none; border-color:var(--safc-gold); margin-bottom:10px;">
+          <label style="display:flex; align-items:center; gap:8px; font-size:12px; cursor:pointer; font-weight:700;">
+            <input type="checkbox" id="booking-use-admin-reserved" onchange="window.updatePartyFareCalculation()" />
+            <span id="booking-admin-reserved-label">🛡️ Book into Admin Reserved Seat(s)</span>
+          </label>
+        </div>
+
+        <div id="party-surcharge-notice" class="surface-inset surcharge-notice" style="display:none; margin-bottom:10px;"></div>
+
+        <div id="party-fare-breakdown" class="surface-inset flex-between" style="margin-bottom:12px; font-size:13px;">
+          <span style="font-weight:700;">Total Fare</span>
+          <strong id="party-total-fare-text" class="tabular-nums" style="font-size:15px;">£0.00</strong>
+        </div>
+
+        <button type="button" id="btn-book-seat" class="btn btn-red" onclick="window.openBookingModal()">Book Coach Seat(s)</button>
       </div>
     </div>
   </div>
 
-  <div id="modal-ticket-thread" class="modal-backdrop">
-    <div class="modal-sheet">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-        <h3 id="mailbox-thread-title" style="font-size:14px; font-weight:800;">Mailbox Thread</h3>
-        <button class="btn btn-outline btn-sm" onclick="closeMailboxThreadModal()">✕ Close</button>
+  <!-- SLIDE-UP BOTTOM SHEET: AWAY MATCH EOI REGISTRATION -->
+  <div id="sheet-away-eoi" class="modal-backdrop bottom-sheet-backdrop" role="dialog" aria-modal="true" aria-label="Away Match EOI Registration" onclick="if (event.target === this) window.closeBottomSheet('sheet-away-eoi')">
+    <div class="modal-sheet bottom-sheet">
+      <div class="sheet-handle"></div>
+      <div class="flex-between" style="margin-bottom:12px;">
+        <div>
+          <h3 style="font-size:16px; font-weight:800; margin:0;">Away Ticket Expression of Interest</h3>
+          <div id="sheet-away-match-subtitle" class="text-xs text-muted">Select applicants for committee ballot</div>
+        </div>
+        <button type="button" class="btn-close" onclick="window.closeBottomSheet('sheet-away-eoi')" aria-label="Close Away EOI sheet">✕</button>
+      </div>
+      <div id="away-eoi-sheet-body"></div>
+    </div>
+  </div>
+
+  <!-- MODALS -->
+  <div id="modal-confirm" class="modal-backdrop bottom-sheet-backdrop" onclick="if (event.target === this) closeConfirmModal()">
+    <div class="modal-sheet bottom-sheet">
+      <div class="sheet-handle"></div>
+      <h3 id="modal-title" style="font-size: 16px; font-weight: 800; margin-bottom: 8px;">Confirm Order</h3>
+      <div id="modal-details" class="surface-inset" style="margin-bottom:14px; font-size:13px; line-height: 1.5;"></div>
+      <div style="display: flex; gap: 8px;">
+        <button type="button" class="btn btn-outline" style="flex:1;" onclick="closeConfirmModal()">Cancel</button>
+        <button type="button" class="btn btn-red" style="flex:1;" onclick="executeConfirmModal()">Confirm &amp; Pay</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="modal-ticket-thread" class="modal-backdrop bottom-sheet-backdrop" onclick="if (event.target === this) closeMailboxThreadModal()">
+    <div class="modal-sheet bottom-sheet">
+      <div class="sheet-handle"></div>
+      <div class="flex-between" style="margin-bottom:10px;">
+        <h3 id="mailbox-thread-title" style="font-size:15px; font-weight:800;">Mailbox Thread</h3>
+        <button type="button" class="btn-close" onclick="closeMailboxThreadModal()" aria-label="Close thread">✕</button>
       </div>
       <div id="mailbox-thread-body"></div>
     </div>
   </div>
 
   <!-- Incident Transcript Modal -->
-  <div id="modal-transcript" class="modal-backdrop">
-    <div class="modal-sheet">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+  <div id="modal-transcript" class="modal-backdrop bottom-sheet-backdrop" onclick="if (event.target === this) closeTranscriptModal()">
+    <div class="modal-sheet bottom-sheet">
+      <div class="sheet-handle"></div>
+      <div class="flex-between" style="margin-bottom:10px;">
         <h3 style="font-size:15px; font-weight:800;">Full Incident Transcript Context</h3>
-        <button class="btn btn-outline btn-sm" onclick="closeTranscriptModal()">Close</button>
+        <button type="button" class="btn-close" onclick="closeTranscriptModal()" aria-label="Close transcript">✕</button>
       </div>
       <div id="transcript-body" style="margin-bottom:14px;"></div>
     </div>
   </div>
 
   <!-- ADMIN DRAWER -->
-  <div id="admin-drawer" class="admin-drawer hidden">
+  <div id="admin-drawer" class="admin-drawer hidden" role="dialog" aria-modal="true" aria-label="Branch Secretary Admin Panel" onclick="if (event.target === this) closeAdminDrawer()">
     <div class="drawer-header">
       <div>
         <h3>Branch Secretary HUD</h3>
@@ -1026,20 +1208,20 @@
 </div>
 
 <!-- APP SETTINGS, ACCESSIBILITY & GDPR DRAWER -->
-<div id="settings-drawer" class="admin-drawer hidden" role="dialog" aria-label="App Settings">
+<div id="settings-drawer" class="admin-drawer hidden" role="dialog" aria-modal="true" aria-label="App Settings" onclick="if (event.target === this) closeSettingsDrawer()">
   <div class="drawer-header">
     <div>
       <h3>⚙️ App Settings</h3>
-      <span class="text-xs text-muted">Accessibility, Themes, Privacy, Alerts & Security</span>
+      <span class="text-xs text-muted">Accessibility, Privacy, Alerts &amp; Security</span>
     </div>
-    <button class="btn-close" onclick="closeSettingsDrawer()" aria-label="Close Settings">✕</button>
+    <button type="button" class="btn-close" onclick="closeSettingsDrawer()" aria-label="Close Settings">✕</button>
   </div>
 
   <div class="drawer-content">
     <!-- 1. Accessibility & Text/Button Sizing (WCAG 2.2 AA) -->
     <div class="card" style="border-top:3px solid var(--safc-gold);">
       <div class="flex-between">
-        <strong>📐 Text, Buttons & Accessibility</strong>
+        <strong>📐 Text, Buttons &amp; Accessibility</strong>
         <span id="ui-size-badge" class="badge-gold">Medium</span>
       </div>
       <p class="text-xs text-muted mt-1">Adjust text scale, button tap height (WCAG 44px+), and visual comfort.</p>
@@ -1059,7 +1241,7 @@
         </button>
       </div>
 
-      <div style="background:#0f172a; padding:8px 12px; border-radius:8px; border:1px solid #334155;">
+      <div class="surface-inset" style="padding:8px 12px;">
         <label class="settings-toggle-row">
           <div>
             <strong>☀️ High-Contrast Sunlight Mode</strong>
@@ -1070,7 +1252,7 @@
 
         <label class="settings-toggle-row">
           <div>
-            <strong>🛑 Reduce Motion & Animations</strong>
+            <strong>🛑 Reduce Motion &amp; Animations</strong>
             <div style="font-size:10px; color:var(--text-muted);">Disables UI transitions and pulsing effects</div>
           </div>
           <input type="checkbox" id="pref-reduce-motion" onchange="window.updateExtendedSettings()" />
@@ -1079,55 +1261,36 @@
         <label class="settings-toggle-row">
           <div>
             <strong>👁️ Colour-Blind Safe Indicators</strong>
-            <div style="font-size:10px; color:var(--text-muted);">Adds distinct borders & patterns to status badges and grid squares</div>
+            <div style="font-size:10px; color:var(--text-muted);">Adds distinct borders &amp; patterns to status badges and grid squares</div>
           </div>
           <input type="checkbox" id="pref-colorblind-safe" onchange="window.updateExtendedSettings()" />
         </label>
       </div>
     </div>
 
-    <!-- 2. Kit Theme Selector -->
+    <!-- 2. Appearance Shortcut (Theme & Historic SAFC Strips live in Profile) -->
     <div class="card" style="border-top:3px solid var(--safc-red);">
       <div class="flex-between" style="margin-bottom:6px;">
-        <strong>🎨 SAFC Kit Theme</strong>
-        <span id="theme-badge-label" class="badge-gold">1990 Vaux Home</span>
+        <strong>🎨 Theme &amp; Historic SAFC Strips</strong>
+        <span class="status-pill status-pill-neutral">In Profile</span>
       </div>
-      <p class="text-xs text-muted mb-2">Personalize the app interface using classic and modern SAFC kit palettes.</p>
-
-      <div class="form-group" style="margin-bottom:8px;">
-        <label class="form-label">Select Kit Palette</label>
-        <select id="theme-kit-select" class="form-select" onchange="window.handleThemeSelectChange(this.value)">
-          <option value="1990-vaux-home">1. 1990 Vaux Home (Roker Scarlet, White & Amber)</option>
-          <option value="1990-vaux-away">2. 1990 Vaux Away (White & Blue Chevrons)</option>
-          <option value="1986-patrick-away">3. 1986 Patrick Away (Canary Yellow & Black)</option>
-          <option value="1992-fa-cup-away">4. 1992 FA Cup Final Away (Retro Turquoise & Cherry)</option>
-          <option value="1994-avec-gk">5. 1994 Avec Goalkeeper (Neon Yellow & Cobalt Mosaic)</option>
-          <option value="1998-lambtons-away">6. 1998 Lambton's Away (105-Point Navy & Gold Ale)</option>
-          <option value="2000-reg-vardy">7. 2000 Reg Vardy Home (Super Kev Premier Crimson)</option>
-          <option value="2023-stealth-third">8. 2023 Stealth Third (Blackout Graphite & Volt Neon)</option>
-          <option value="2024-mining-heritage">9. 2024 Mining Heritage (Durham Pithead Navy & Cyan)</option>
-          <option value="2026-hummel-elvis">10. 2026 Hummel Elvis Away (Bubblegum Terrace Pink)</option>
-        </select>
-      </div>
-
-      <div id="theme-swatch-box" style="display:flex; height:12px; border-radius:6px; overflow:hidden; border:1px solid #334155;">
-        <div id="swatch-c1" style="flex:2; background:#dc2626;"></div>
-        <div id="swatch-c2" style="flex:1; background:#ffffff;"></div>
-        <div id="swatch-c3" style="flex:1; background:#facc15;"></div>
-      </div>
+      <p class="text-xs text-muted mb-2">Switch between Light, Dark, and Frosted Glass surfaces paired with all 10 historic SAFC strips directly in your Profile.</p>
+      <button type="button" class="btn btn-outline btn-sm" style="width:100%;" onclick="closeSettingsDrawer(); window.openProfileView();">
+        Open Theme &amp; Strip Switcher
+      </button>
     </div>
 
     <!-- 3. Privacy & Safeguarding Controls -->
     <div class="card" style="border-top:3px solid #3b82f6;">
-      <strong style="display:block; margin-bottom:4px;">🛡️ Privacy & Safeguarding</strong>
+      <strong style="display:block; margin-bottom:4px;">🛡️ Privacy &amp; Safeguarding</strong>
       <p class="text-xs text-muted mb-2">Control how your name appears on public bus lists and who can message you.</p>
 
       <div class="form-group">
-        <label class="form-label">Public Bus Manifest & Scratch Card Display</label>
+        <label class="form-label">Public Bus Manifest &amp; Scratch Card Display</label>
         <select id="pref-manifest-display" class="form-select" onchange="window.updateExtendedSettings()">
           <option value="nickname">Show Branch Nickname (if set, else Full Name)</option>
           <option value="fullname">Show Full Name (e.g. Gary Miller)</option>
-          <option value="initials">Show Initials & Surname Only (e.g. G. Miller)</option>
+          <option value="initials">Show Initials &amp; Surname Only (e.g. G. Miller)</option>
         </select>
       </div>
 
@@ -1135,11 +1298,11 @@
         <label class="form-label">Who Can Send Me Private DMs</label>
         <select id="pref-dm-privacy" class="form-select" onchange="window.updateExtendedSettings()">
           <option value="all">All Verified Branch Members</option>
-          <option value="fnf">Friends & Family + Committee Only</option>
+          <option value="fnf">Friends &amp; Family + Committee Only</option>
           <option value="committee">Committee Volunteers Only</option>
         </select>
         <div id="u18-dm-safeguard-note" style="display:none; font-size:10px; color:var(--safc-gold); margin-top:4px;">
-          🔒 Under-18 Safeguarding: Junior messaging is locked to Committee & Linked Guardians.
+          🔒 Under-18 Safeguarding: Junior messaging is locked to Committee &amp; Linked Guardians.
         </div>
       </div>
 
@@ -1164,7 +1327,7 @@
         </button>
       </div>
 
-      <div style="background:#0f172a; padding:10px 12px; border-radius:8px; border:1px solid #334155;">
+      <div class="surface-inset" style="padding:10px 12px;">
         
         <div style="font-size:10px; font-weight:700; text-transform:uppercase; letter-spacing:0.6px; color:var(--safc-gold); margin:2px 0 6px;">Matchday Travel &amp; Away Tickets</div>
         
@@ -1208,7 +1371,7 @@
           <input type="checkbox" id="notif-away-unsuccessful" checked onchange="window.syncPushPrefsToSupabase()" />
         </label>
 
-        <div style="font-size:10px; font-weight:700; text-transform:uppercase; letter-spacing:0.6px; color:var(--safc-gold); margin:12px 0 6px; padding-top:8px; border-top:1px solid #1e293b;">Fundraising &amp; Transparency</div>
+        <div style="font-size:10px; font-weight:700; text-transform:uppercase; letter-spacing:0.6px; color:var(--safc-gold); margin:12px 0 6px; padding-top:8px; border-top:1px solid var(--surface-border);">Fundraising &amp; Transparency</div>
 
         <label class="settings-toggle-row">
           <div>
@@ -1218,7 +1381,7 @@
           <input type="checkbox" id="notif-fundraiser" checked onchange="window.syncPushPrefsToSupabase()" />
         </label>
 
-        <div style="font-size:10px; font-weight:700; text-transform:uppercase; letter-spacing:0.6px; color:var(--safc-gold); margin:12px 0 6px; padding-top:8px; border-top:1px solid #1e293b;">Membership, Wallet &amp; Safeguarding</div>
+        <div style="font-size:10px; font-weight:700; text-transform:uppercase; letter-spacing:0.6px; color:var(--safc-gold); margin:12px 0 6px; padding-top:8px; border-top:1px solid var(--surface-border);">Membership, Wallet &amp; Safeguarding</div>
 
         <label class="settings-toggle-row">
           <div>
@@ -1236,7 +1399,7 @@
           <input type="checkbox" id="notif-fnf-safeguarding" checked onchange="window.syncPushPrefsToSupabase()" />
         </label>
 
-        <div style="font-size:10px; font-weight:700; text-transform:uppercase; letter-spacing:0.6px; color:var(--safc-gold); margin:12px 0 6px; padding-top:8px; border-top:1px solid #1e293b;">Comms &amp; Club Broadcasts</div>
+        <div style="font-size:10px; font-weight:700; text-transform:uppercase; letter-spacing:0.6px; color:var(--safc-gold); margin:12px 0 6px; padding-top:8px; border-top:1px solid var(--surface-border);">Comms &amp; Club Broadcasts</div>
 
         <label class="settings-toggle-row">
           <div>
@@ -1278,12 +1441,12 @@
     <!-- 5. Security, PIN/Biometrics & Wallet Spend Guard -->
     <div class="card" style="border-top:3px solid #a855f7;">
       <div class="flex-between" style="margin-bottom:4px;">
-        <strong>🔐 Security & Wallet Protection</strong>
+        <strong>🔐 Security &amp; Wallet Protection</strong>
         <span id="security-pin-status-badge" class="badge-gold">No PIN Set</span>
       </div>
       <p class="text-xs text-muted mb-2">Protect your account and prevent accidental matchday wallet purchases.</p>
 
-      <div id="settings-wallet-guard-box" style="background:#0f172a; padding:8px 12px; border-radius:8px; border:1px solid #334155; margin-bottom:10px;">
+      <div id="settings-wallet-guard-box" class="surface-inset" style="padding:8px 12px; margin-bottom:10px;">
         <label class="settings-toggle-row">
           <div>
             <strong>💳 Confirm Before Spending Wallet Funds</strong>
@@ -1301,19 +1464,19 @@
         </label>
       </div>
 
-      <div style="background:#0f172a; padding:10px 12px; border-radius:8px; border:1px solid #334155;">
-        <label class="form-label">4-Digit Quick-Unlock & Spend PIN</label>
+      <div class="surface-inset" style="padding:10px 12px;">
+        <label class="form-label">4-Digit Quick-Unlock &amp; Spend PIN</label>
         <div style="display:flex; gap:6px; align-items:center;">
           <input type="password" id="settings-pin-input" class="form-input" autocomplete="off" maxlength="4" inputmode="numeric" pattern="[0-9]*" placeholder="Enter 4-digit PIN..." style="flex:1; letter-spacing:4px; text-align:center;" />
           <button type="button" class="btn btn-gold btn-sm" onclick="window.saveMemberSecurityPin()">Save PIN</button>
-          <button type="button" id="btn-clear-pin" class="btn btn-outline btn-sm" style="display:none; color:#f87171; border-color:#ef4444;" onclick="window.clearMemberSecurityPin()">Clear</button>
+          <button type="button" id="btn-clear-pin" class="btn btn-outline btn-sm" style="display:none; color:#ef4444; border-color:#ef4444;" onclick="window.clearMemberSecurityPin()">Clear</button>
         </div>
       </div>
     </div>
 
     <!-- 6. UK GDPR Data Rights & Club Rules -->
     <div class="card" style="border-top:3px solid #64748b;">
-      <strong style="display:block; margin-bottom:4px;">⚖️ Your Data Rights (UK GDPR) & Rules</strong>
+      <strong style="display:block; margin-bottom:4px;">⚖️ Your Data Rights (UK GDPR) &amp; Rules</strong>
       <p class="text-xs text-muted mb-2">Download a copy of all branch data held on your account or manage your membership record.</p>
 
       <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:8px;">
@@ -1321,55 +1484,55 @@
           📥 Export My Data
         </button>
         <button type="button" class="btn btn-outline btn-sm" onclick="window.togglePrivacyNoticeBox()">
-          📜 Privacy & Rules
+          📜 Privacy &amp; Rules
         </button>
       </div>
 
-      <div id="gdpr-privacy-notice-box" style="display:none; background:#0f172a; padding:10px; border-radius:6px; border:1px solid #334155; font-size:11px; color:#cbd5e1; line-height:1.45; margin-bottom:8px;">
-        <strong style="color:var(--safc-gold); display:block; margin-bottom:4px;">Coxhoe SAFC Supporters Club — Data & Privacy Notice</strong>
+      <div id="gdpr-privacy-notice-box" class="surface-inset" style="display:none; padding:10px; font-size:11px; line-height:1.45; margin-bottom:8px;">
+        <strong style="color:var(--safc-gold); display:block; margin-bottom:4px;">Coxhoe SAFC Supporters Club — Data &amp; Privacy Notice</strong>
         • <strong>Data Controller:</strong> Coxhoe Branch SAFC Committee.<br/>
         • <strong>Data Collected:</strong> Name, membership number, contact phone, emergency next-of-kin, coach travel manifests, and branch wallet ledger.<br/>
         • <strong>Lawful Basis:</strong> Membership administration, coach passenger safety, and Under-18 safeguarding.<br/>
-        • <strong>Storage & Retention:</strong> Encrypted cloud sync via Supabase and local device storage. Financial audit logs are retained for branch accounting.<br/>
+        • <strong>Storage &amp; Retention:</strong> Encrypted cloud sync via Supabase and local device storage. Financial audit logs are retained for branch accounting.<br/>
         • <strong>Your Rights:</strong> You may export your data at any time or request erasure via the Branch Secretary.
       </div>
 
-      <button type="button" class="btn btn-outline btn-sm" style="width:100%; color:#f87171; border-color:#ef4444;" onclick="window.requestAccountDeletion()">
+      <button type="button" class="btn btn-outline btn-sm" style="width:100%; color:#ef4444; border-color:#ef4444;" onclick="window.requestAccountDeletion()">
         🗑️ Request Account Erasure
       </button>
     </div>
 
     <!-- 7. App Diagnostics & Cache Reset -->
-    <div class="card" style="background:#0f172a; border:1px solid #334155;">
+    <div class="card">
       <div class="flex-between" style="margin-bottom:6px;">
-        <span class="text-xs text-muted">PWA Build: <strong style="color:#fff;">v5.2 (Premier & Europa Live)</strong></span>
+        <span class="text-xs text-muted">PWA Build: <strong>v28 (Modern UI &amp; Historic Strips)</strong></span>
         <span id="sw-cache-status" class="badge-gold">Service Worker Active</span>
       </div>
       <button type="button" class="btn btn-outline btn-sm" style="width:100%;" onclick="window.forceRefreshAppCache()">
-        🔄 Check for Updates & Refresh App Cache
+        🔄 Check for Updates &amp; Refresh App Cache
       </button>
     </div>
 
-    <button class="btn btn-gold" onclick="closeSettingsDrawer()">✓ Done</button>
+    <button type="button" class="btn btn-gold" onclick="closeSettingsDrawer()">✓ Done</button>
   </div>
 </div>
 
 <!-- Locked U18 Safeguarding Holding Screen Overlay -->
-<div id="u18-holding-screen" role="dialog" aria-modal="true" aria-labelledby="u18-holding-title" style="display:none; position:fixed; inset:0; z-index:2000000; background:linear-gradient(180deg, #0b1120 0%, #111827 100%); color:#f8fafc; overflow-y:auto; padding:24px 16px; align-items:center; justify-content:center;">
-  <div style="width:100%; max-width:420px; margin:auto; background:#0f172a; border:2px solid var(--safc-gold); border-radius:16px; padding:24px 20px; text-align:center; box-shadow:0 20px 50px rgba(0,0,0,0.75);">
+<div id="u18-holding-screen" class="holding-screen-overlay" role="dialog" aria-modal="true" aria-labelledby="u18-holding-title" style="display:none; position:fixed; inset:0; z-index:2000000;">
+  <div class="holding-screen-card">
     <div style="font-size:44px; margin-bottom:10px;">🛡️</div>
-    <span class="badge-gold" style="display:inline-block; margin-bottom:10px; font-size:10px; letter-spacing:0.5px;">UNDER-18 SAFEGUARDING LOCK</span>
-    <h2 id="u18-holding-title" style="font-size:19px; font-weight:900; color:#fff; margin:0 0 10px;">Account Pending Approval</h2>
-    <p style="font-size:13px; color:#cbd5e1; line-height:1.5; margin:0 0 16px;">
+    <span class="status-pill status-pill-amber" style="display:inline-flex; margin-bottom:10px;">UNDER-18 SAFEGUARDING LOCK</span>
+    <h2 id="u18-holding-title" style="font-size:20px; font-weight:900; margin:0 0 10px;">Account Pending Approval</h2>
+    <p class="text-muted" style="font-size:13px; line-height:1.55; margin:0 0 16px;">
       Your Under-18 account is locked pending Coxhoe Branch Committee safeguarding approval. App tabs and branch data will remain inaccessible until your guardian link has been approved.
     </p>
-    <div style="background:#1e293b; border:1px solid #334155; border-radius:10px; padding:12px; margin-bottom:18px; text-align:left;">
-      <div style="font-size:10px; color:#94a3b8; text-transform:uppercase; font-weight:700; margin-bottom:4px;">Linked Parent / Guardian</div>
-      <div id="u18-holding-guardian-name" style="font-size:15px; font-weight:800; color:var(--safc-gold);">Assigned Parent / Guardian</div>
-      <div style="font-size:10px; color:#94a3b8; margin-top:4px;">A safeguarding request has been sent to the Branch Committee for approval.</div>
+    <div class="holding-screen-guardian-box">
+      <div class="text-xs text-muted" style="text-transform:uppercase; font-weight:700; margin-bottom:4px;">Linked Parent / Guardian</div>
+      <div id="u18-holding-guardian-name" style="font-size:15px; font-weight:800; color:var(--strip-accent-ink, var(--safc-gold));">Assigned Parent / Guardian</div>
+      <div class="text-xs text-muted" style="margin-top:4px;">A safeguarding request has been sent to the Branch Committee for approval.</div>
     </div>
     <button type="button" class="btn btn-gold" style="width:100%; margin-bottom:10px;" onclick="window.location.reload()">🔄 Check Approval Status</button>
-    <button type="button" class="btn btn-outline" style="width:100%; border-color:#ef4444; color:#f87171;" onclick="window.handleLogout()">🚪 Log Out</button>
+    <button type="button" class="btn btn-outline" style="width:100%; border-color:rgba(239,68,68,0.5); color:#ef4444;" onclick="window.handleLogout()">🚪 Log Out</button>
   </div>
 </div>
 

@@ -1,18 +1,18 @@
 # AGENTS.md — Coxhoe Branch SAFC PWA Non-Negotiable Rules
 
-This document is the permanent engineering rulebook for the **Coxhoe Branch SAFC Supporters Club PWA** (`index.html`, `app.js`, `styles.css`, `sw.js`, `fixtures.json`, `scripts/`). Every future edit, refactor, or feature addition **MUST preserve** all nine requirements below without regression.
+This document is the permanent engineering rulebook for the **Coxhoe Branch SAFC Supporters Club PWA** (`index.html`, `app.js`, `styles.css`, `sw.js`, `fixtures.json`, `scripts/`). Every future edit, refactor, or feature addition **MUST preserve** all requirements below without regression.
 
 ---
 
 ## 1. UK GDPR-Compliant Under-18 Safeguarding
-- **Parent Invite Code Generator ("My Pass")**: Adult members (`18+`, never U18/Junior) can generate a random 4-character alphanumeric code prefixed with `SAFC-` (excluding ambiguous characters `O`, `0`, `I`, `1`), stored in `appState.childInviteCodes` as `{ code, parentName, parentMemberNo, createdAt, usedBy: null }` and synced via `window.pushMasterStateToCloud()`.
+- **Parent Invite Code Generator ("Profile")**: Adult members (`18+`, never U18/Junior) can generate a random 4-character alphanumeric code prefixed with `SAFC-` (excluding ambiguous characters `O`, `0`, `I`, `1`), stored in `appState.childInviteCodes` as `{ code, parentName, parentMemberNo, createdAt, usedBy: null }` and synced via `window.pushMasterStateToCloud()`.
 - **U18 Registration**: Uses `#reg-guardian-code` (uppercase, `autocomplete="off"`, **zero** member autocomplete/lookup to protect member privacy under UK GDPR). Invalid or already-used codes must alert and block registration. Valid codes mark `usedBy = newMember.name`, set `safeguardingStatus = "pending"` and `linkedGuardian = matchedCode.parentName`, and queue a pending request in `appState.pendingLinkRequests`.
-- **Locked U18 Holding Screen**: Full-screen overlay `#u18-holding-screen` enforced by `window.enforceU18HoldingScreen()` at the very top of `window.refreshAllViews()`. When `safeguardingStatus === "pending"`, return early so no app tabs, bottom nav, or member data are accessible.
+- **Locked U18 Holding Screen**: Full-screen overlay `#u18-holding-screen` enforced by `window.enforceU18HoldingScreen()` at the very top of `window.refreshAllViews()`. When `safeguardingStatus === "pending"`, hide bottom nav and header actions and return early so no app tabs, header views, or member data are accessible.
 - **Admin Approval Unlock**: Approving the pending request in the Admin Panel updates the matching child user to `safeguardingStatus = "approved"` and `linkedGuardian = req.requester`, syncs to Supabase, and fires the push notification.
 
 ## 2. Club Crest Upload
 - The `<input type="file" id="admin-crest-file-input">` must stay statically mounted in `index.html` outside dynamic `innerHTML` containers so focus/poll re-renders cannot destroy it before `onchange` fires, and `input.value` must be cleared so re-selecting the same file always works.
-- Uploaded images are resized/compressed via an offscreen HTML5 `<canvas>` (max `300x300px`, preserving aspect ratio and transparency), stored in `appState.clubIdentity.crestLogoUrl`, reflected immediately across all crest previews (Header, My Pass, Admin Panel), and synced to Supabase `club_state.state_data` via `window.pushMasterStateToCloud()`.
+- Uploaded images are resized/compressed via an offscreen HTML5 `<canvas>` (max `300x300px`, preserving aspect ratio and transparency), stored in `appState.clubIdentity.crestLogoUrl`, reflected immediately across all crest previews (Header, Profile, Admin Panel), and synced to Supabase `club_state.state_data` via `window.pushMasterStateToCloud()`.
 
 ## 3. Automated Fixtures (Home & Away, All Competitions)
 - Daily GitHub Actions workflow (`.github/workflows/sync-fixtures.yml`, `06:00 UTC` + `workflow_dispatch`) runs `scripts/fetch-fixtures.mjs` to fetch Sunderland AFC fixtures across **Premier League (`eng.1`)**, **FA Cup (`eng.fa`)**, **EFL Cup (`eng.league_cup`)**, and **UEFA Europa League (`uefa.europa`)** using both team schedule endpoints and cup competition scoreboard/calendar feeds, preserving upcoming cup ties if an upstream cup feed omits them.
@@ -41,18 +41,28 @@ This document is the permanent engineering rulebook for the **Coxhoe Branch SAFC
 - Provide a **"Treat us as a group"** checkbox during Away EOI registration.
 - In the **Admin Panel Away EOI list**, display every registered member on their own **individual row** with independent **Notify Successful** and **Notify Unsuccessful** buttons (to support branch loyalty points), while visually grouping linked `"Treat us as a group"` rows together with a shared group container and `Group` badge.
 
-## 6. Push Notifications
+## 6. Annual Membership Status & Active-Member Gating
+- **Profile Annual Membership Status Card (`#profile-membership-status-card`)**: Prominently displays the member's Paid / Active (`PAID • ACTIVE`) vs. Unpaid / Inactive (`UNPAID • INACTIVE`) status for the current membership season (`appState.duesConfig.activeSeason`) using existing `appState` membership fields, with a concise summary of what active membership unlocks and a direct renewal button for unpaid adult accounts.
+- **Home Bus +£5 Non-Member Surcharge**: Paid/Active members (`membershipStatus === "active"`) receive standard member Home Bus fares. Unpaid/inactive accounts incur a **+£5.00 per seat surcharge** (`NON_MEMBER_BUS_SURCHARGE`) on paid Home Buses, surfaced clearly in the Home Bus rate banner and booking sheet (preserving £0 Free Reward Bus & Free Admin Reserved Seat bypasses).
+- **Away EOI & Active-Member Gating**: Only Paid/Active members can register Away Match Expression of Interest (or access active-member-only features). Unpaid/inactive members are blocked from Away EOI with a clear explanation and a quick link to **Profile** to check or renew membership status.
+
+## 7. Navigation Architecture, Surface Themes & Historic SAFC Strips
+- **Sticky Top Header Bar**: Left = Club Crest + `"Coxhoe SAFC"`. Right = ONLY two 44px+ icon buttons: **Comms / Inbox** (`#header-comms-btn` with unread dot `#header-comms-dot` opening Comms Hub with segmented Announcements / Messages / Helpdesk) and **Profile** (`#header-profile-btn` showing avatar or initials). **Do NOT add a QR code / digital QR pass** (permanently removed) and **do NOT render a duplicate Admin button in the top header bar**.
+- **Fixed Safe-Area Bottom Navigation Bar**: 3 evenly spaced tabs for members (**Home**, **Travel** [segmented **Home Bus** | **Away EOI** toggle with session memory], **Cards**), plus a 4th **Admin** tab (`#nav-admin`) rendered **only** for users with the `admin` role.
+- **Combined Surface Theme + 10 Preserved Historic SAFC Strips**:
+  - Three surface modes (`html[data-theme="light" | "dark" | "glass"]`, persisted in `localStorage.safc_surface_theme`, auto-detecting `prefers-color-scheme` on first load when unset): Clean Editorial Light, Matchday Dark Pro, and Layered Frosted Glass (with `backdrop-filter` fallback and floating pill bottom nav).
+  - All 10 Historic SAFC Strips (`1990-vaux-home`, `1990-vaux-away`, `1986-patrick-away`, `1992-fa-cup-away`, `1994-avec-gk`, `1998-lambtons-away`, `2000-reg-vardy`, `2023-stealth-third`, `2024-mining-heritage`, `2026-hummel-elvis`, persisted in `localStorage.safc_active_theme`) remain selectable inside Profile alongside the surface mode switcher and layer cleanly via `data-strip` + CSS custom properties with contrast-safe foreground/ink tokens across every surface mode.
+
+## 8. Push Notifications
 - All push notification triggers across the app (Home Bus Open/Close, Bus Seat Booked/Cancelled/Refunded, Bus Reassignment, 24h Bus Allocation Confirmation, Away Ticket Open/Close/Successful/Unsuccessful, Helpdesk Replies/New Tickets, Direct Messages, Admin Announcements/Broadcasts, U18 Safeguarding & Member Approvals) must route through the verified `window.sendBackgroundPushNotification()` helper and log failures clearly with `console.error`.
 - Home Bus Open/Close and Away Interest Open/Close broadcast to **all** subscribed members (`targetMemberName: null`, `excludeMemberName: null`), including the admin's own device so delivery can be verified live.
 - Away Ticket Successful/Unsuccessful notifications dispatch to **both** the individual member AND, where applicable, their linked guardian (for U18 members) and/or the member who submitted their group request (deduplicated so no person receives duplicate pushes).
 
-## 7. Login & Form Hygiene (No Unwanted "Save Password" Popups)
+## 9. Login & Form Hygiene (No Unwanted "Save Password" Popups)
 - When a user is authenticated and the login view is hidden, set `disabled = true` on login/registration email & password inputs (and re-enable them on logout) so browsers do not offer to "Save Password" after Helpdesk or Messaging form submissions.
 - All Helpdesk, Messaging, and non-login text inputs must have `autocomplete="off"`.
-- The bottom navigation bar includes a thumb-friendly **🛡️ Admin** tab (`#nav-admin`) rendered **only** when the logged-in user has the `admin` role. Do **not** render a duplicate Admin Panel button in the top header bar.
 
-## 8. Service Worker Cache Busting
-- Increment `CACHE_VERSION` in `sw.js` (e.g., `coxhoe-safc-v26` -> `coxhoe-safc-v27`) on every release so installed PWAs fetch fresh assets cleanly.
-
-## 9. Mandatory Automated Testing Rule
+## 10. Service Worker Cache Busting & Mandatory Automated Testing
+- Increment `CACHE_VERSION` in `sw.js` (e.g., `coxhoe-safc-v27` -> `coxhoe-safc-v28`) on every release so installed PWAs fetch fresh assets cleanly.
 - Before committing changes or opening any Pull Request, **ALWAYS** run `npm test` and confirm **100% pass with zero uncaught console/JS errors**. Never skip tests or merge a PR with failing regression checks.
+
