@@ -7,7 +7,9 @@ import { fileURLToPath } from "node:url";
 
 import {
   normalizeOpponentName,
-  parseEspnEventsToFixtures
+  parseEspnEventsToFixtures,
+  extractCalendarDates,
+  mergePreservingUnfetchedCompetitions
 } from "../scripts/fetch-fixtures.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -32,6 +34,7 @@ function createAppTestHarness(options = {}) {
   const consoleErrors = [];
   const uncaughtErrors = [];
   let forcePushError = options.forcePushError || null;
+  let confirmResult = true;
 
   class MockClassList {
     constructor(el) {
@@ -431,7 +434,7 @@ function createAppTestHarness(options = {}) {
     _listeners: {},
     location: { href: "https://coxhoe.test/", search: "", hash: "", reload() { sandbox._reloaded = true; } },
     alert(msg) { alerts.push(String(msg)); },
-    confirm(msg) { confirms.push(String(msg)); return true; },
+    confirm(msg) { confirms.push(String(msg)); return confirmResult; },
     prompt() { return "1234"; },
     setTimeout(fn) { return 1; },
     clearTimeout() {},
@@ -554,6 +557,8 @@ function createAppTestHarness(options = {}) {
     ];
   }
 
+  const setConfirmResult = (val) => { confirmResult = !!val; };
+
   return {
     window: sandbox,
     document: docMock,
@@ -565,20 +570,23 @@ function createAppTestHarness(options = {}) {
     supabaseWrites,
     consoleErrors,
     uncaughtErrors,
-    setForcePushError
+    setForcePushError,
+    setConfirmResult
   };
 }
 
 // =========================================================================
 // TEST 1: APP LOAD, ZERO UNCAUGHT JS ERRORS, SW CACHE BUMP & AGENTS.MD
 // =========================================================================
-test("1. App loads with zero uncaught JS errors, sw.js is v26, and AGENTS.md contains all non-negotiable rules", () => {
+test("1. App loads with zero uncaught JS errors, sw.js is v27, and AGENTS.md contains all non-negotiable rules", () => {
   const h = createAppTestHarness();
   assert.equal(h.uncaughtErrors.length, 0, "Expected zero uncaught JS errors on app load: " + (h.uncaughtErrors[0] && h.uncaughtErrors[0].stack));
   assert.ok(h.getState(), "appState should be initialized");
-  assert.match(SW_JS, /CACHE_VERSION\s*=\s*['"]coxhoe-safc-v26['"]/, "sw.js must be bumped to coxhoe-safc-v26");
+  assert.match(SW_JS, /CACHE_VERSION\s*=\s*['"]coxhoe-safc-v27['"]/, "sw.js must be bumped to coxhoe-safc-v27");
   assert.match(AGENTS_MD, /SAFC-/, "AGENTS.md must document U18 invite codes");
   assert.match(AGENTS_MD, /manualBusOverride|Manual Admin Bus Reassignment/i, "AGENTS.md must document manual bus reassignment");
+  assert.match(AGENTS_MD, /Capacity Enforcement/i, "AGENTS.md must document manual move capacity enforcement");
+  assert.match(AGENTS_MD, /U18 Family Separation Warning/i, "AGENTS.md must document U18 family separation warning");
   assert.match(AGENTS_MD, /npm test/, "AGENTS.md must enforce mandatory npm test");
 });
 
@@ -1147,9 +1155,12 @@ test("8. Auth Form Hygiene & Admin Bottom Nav: login inputs disabled when logged
   }
   assert.equal(h.document.getElementById("nav-admin").style.display, "none", "#nav-admin must be hidden for non-admin members");
 
-  // Log in as admin -> login inputs disabled, #nav-admin VISIBLE
+  // Log in as admin -> login inputs disabled, #nav-admin VISIBLE, top #admin-bar HIDDEN (no duplicate Admin button)
   h.window.setUserSession(admin.name, "admin");
   assert.equal(h.document.getElementById("nav-admin").style.display, "flex", "#nav-admin must be visible for admins");
+  assert.equal(h.document.getElementById("admin-bar").style.display, "none", "Duplicate top-bar #admin-bar must stay hidden for standard admin view");
+  assert.equal(h.document.getElementById("admin-bar").innerHTML, "", "Duplicate top-bar #admin-bar must not render a second Admin Panel button");
+  assert.equal((INDEX_HTML.match(/openAdminDrawer\(\)/g) || []).length, 1, "index.html must contain only ONE openAdminDrawer() button (exclusively in bottom nav #nav-admin)");
 
   // Log out -> login inputs RE-ENABLED, #nav-admin HIDDEN
   h.window.handleLogout();
@@ -1164,4 +1175,166 @@ test("8. Auth Form Hygiene & Admin Bottom Nav: login inputs disabled when logged
   assert.match(APP_JS, /id='dm-message-input'[^>]*autocomplete='off'/i, "dm-message-input must have autocomplete=off");
   assert.match(APP_JS, /id='public-reply-input'[^>]*autocomplete='off'/i, "public-reply-input must have autocomplete=off");
   assert.match(APP_JS, /id='admin-internal-note-input'[^>]*autocomplete='off'/i, "admin-internal-note-input must have autocomplete=off");
+});
+
+// =========================================================================
+// TEST 9: MANUAL BUS REASSIGNMENT GUARDS (CAPACITY BLOCK & U18 SEPARATION WARNING)
+// =========================================================================
+test("9. Manual Bus Reassignment: blocks over-capacity moves and triggers U18 family separation safeguarding warning", async () => {
+  const h = createAppTestHarness();
+  const state = h.getState();
+  const admin = state.users.find((u) => u.role === "admin");
+  h.window.setUserSession(admin.name, "admin");
+
+  const match = {
+    id: "H-REASSIGN-GUARDS",
+    opponent: "Middlesbrough",
+    competition: "FA Cup",
+    date: "Sat 9 Jan 2027",
+    kickoffIso: "2027-01-09T12:15:00Z",
+    bookingStatus: "open",
+    buses: [
+      { busId: 1, title: "Bus 1", capacity: 1, adminReservedSeats: 0, isFreeBus: false, adultFare: 12, juniorFare: 8, stops: [{ name: "Coxhoe Londis Shop", time: "10:30" }] },
+      { busId: 2, title: "Bus 2", capacity: 3, adminReservedSeats: 0, isFreeBus: false, adultFare: 12, juniorFare: 8, coxhoeOnly: true, stops: [{ name: "Coxhoe Londis Shop", time: "10:30" }] }
+    ]
+  };
+  state.homeMatches = [match];
+  state.selectedHomeMatchId = match.id;
+  state.bookings = [
+    { id: 901, matchId: match.id, busId: 1, name: "Dave Smith", bookedBy: "Dave Smith", stop: "Coxhoe Londis Shop", adults: 1, juniors: 0, total: 12 },
+    { id: 902, matchId: match.id, busId: 2, name: "Gary Miller", bookedBy: "Gary Miller", stop: "Coxhoe Londis Shop", adults: 1, juniors: 0, total: 12 },
+    { id: 903, matchId: match.id, busId: 2, name: "Phoebe Miller", bookedBy: "Gary Miller", stop: "Coxhoe Londis Shop", adults: 0, juniors: 1, total: 8 }
+  ];
+
+  // (a) Over-capacity manual move: Bus 1 capacity is 1 and already has Dave Smith (1/1) -> moving Gary to Bus 1 MUST be blocked
+  h.alerts.length = 0;
+  h.pushCalls.length = 0;
+  const blockedResult = await h.window.adminReassignBookingBus(902, 1);
+  assert.equal(blockedResult, false, "Over-capacity manual move must return false");
+  assert.equal(state.bookings.find((b) => b.id === 902).busId, 2, "Passenger must stay on Bus 2 when Bus 1 is full");
+  assert.ok(h.alerts.some((a) => a.includes("Cannot move passenger: Bus 1 is at full capacity (1/1).")), "Clear full-capacity alert must be shown");
+  assert.equal(h.pushCalls.length, 0, "Blocked move must not dispatch a push notification");
+
+  // Expand Bus 1 capacity to 3 so we can test U18 family separation warning
+  match.buses[0].capacity = 3;
+
+  // (b1) U18 separation warning — moving U18 child Phoebe away from linked adult Gary when admin clicks CANCEL -> move cancelled!
+  h.confirms.length = 0;
+  h.setConfirmResult(false);
+  const cancelledChildMove = await h.window.adminReassignBookingBus(903, 1);
+  assert.equal(cancelledChildMove, false, "Cancelling U18 separation confirmation must abort the move");
+  assert.equal(state.bookings.find((b) => b.id === 903).busId, 2, "Phoebe must remain on Bus 2 with Gary when admin cancels");
+  assert.ok(h.confirms.some((c) => /Safeguarding Warning.*separate U18 member Phoebe Miller from their linked adult Gary Miller/i.test(c)), "Must show clear U18 safeguarding separation warning");
+
+  // (b2) U18 separation warning — moving adult Gary away from linked U18 child Phoebe when admin clicks CONFIRM -> move succeeds!
+  h.confirms.length = 0;
+  h.pushCalls.length = 0;
+  h.setConfirmResult(true);
+  const confirmedAdultMove = await h.window.adminReassignBookingBus(902, 1);
+  assert.equal(confirmedAdultMove, true, "Explicitly confirming U18 separation warning must complete the move");
+  assert.equal(state.bookings.find((b) => b.id === 902).busId, 1, "Gary should move to Bus 1 after explicit confirmation");
+  assert.equal(state.bookings.find((b) => b.id === 902).manualBusOverride, true);
+  assert.ok(h.confirms.some((c) => /Safeguarding Warning.*separate U18 member Phoebe Miller from their linked adult Gary Miller/i.test(c)), "Moving adult away from U18 child must also trigger safeguarding warning");
+  assert.ok(h.pushCalls.some((p) => /Bus Assignment Updated/i.test(p.body.title)), "Confirmed move must dispatch push notification");
+});
+
+// =========================================================================
+// TEST 10: BUS OPEN/CLOSE BROADCAST PUSH, AWAY MEMBER+GUARDIAN/SUBMITTER PUSH & FA CUP CLOUD PRESERVATION
+// =========================================================================
+test("10. Push Dispatch & FA Cup Persistence: Bus Open/Close broadcasts including admin, Away notifies member + guardian/submitter deduplicated, and cloud sync preserves FA Cup Middlesbrough", async () => {
+  const h = createAppTestHarness();
+  const state = h.getState();
+  const admin = state.users.find((u) => u.role === "admin");
+  h.window.setUserSession(admin.name, "admin");
+
+  // (a) Bus Open & Close push dispatch -> broadcasts to ALL subscribed members including admin (excludeMemberName: null)
+  const busMatch = {
+    id: "H-FA-414",
+    opponent: "Middlesbrough",
+    competition: "FA Cup",
+    date: "Sat 9 Jan 2027",
+    kickoffIso: "2027-01-09T12:15:00Z",
+    bookingStatus: "draft",
+    buses: [{ busId: 1, title: "Bus 1", capacity: 53, adminReservedSeats: 0, isFreeBus: false, adultFare: 12, juniorFare: 8, stops: [{ name: "Coxhoe Londis Shop", time: "10:30" }] }]
+  };
+  state.homeMatches = [busMatch];
+  state.selectedHomeMatchId = busMatch.id;
+  h.pushCalls.length = 0;
+
+  h.window.adminToggleBookingStatus(busMatch.id); // Open
+  h.window.adminToggleBookingStatus(busMatch.id); // Close
+
+  const openPush = h.pushCalls.find((p) => p.body.title.startsWith("🚌 Home Bus Now Open"));
+  const closePush = h.pushCalls.find((p) => p.body.title.startsWith("🚌 Home Bus Closed"));
+  assert.ok(openPush, "Bus Open must invoke send-push");
+  assert.ok(closePush, "Bus Close must invoke send-push");
+  assert.equal(openPush.body.channel, "homeBusOpenClose");
+  assert.equal(openPush.body.targetMemberName, null, "Bus Open must target all subscribed members");
+  assert.equal(openPush.body.excludeMemberName, null, "Bus Open must NOT exclude the admin's own device");
+  assert.equal(closePush.body.channel, "homeBusOpenClose");
+  assert.equal(closePush.body.targetMemberName, null, "Bus Close must target all subscribed members");
+  assert.equal(closePush.body.excludeMemberName, null, "Bus Close must NOT exclude the admin's own device");
+
+  // (b) Away Ticket Successful & Unsuccessful push dispatch:
+  // Case 1: U18 child Phoebe Miller (linkedGuardian: Gary Miller) registered as part of a group by Dave Smith -> notifies ALL 3 (Phoebe, Gary, Dave)
+  const awayFix = {
+    id: "A-PUSH-01",
+    opponent: "Chelsea",
+    competition: "Premier League",
+    date: "Sat 16 Jan 2027",
+    kickoffIso: "2027-01-16T15:00:00Z",
+    allocation: 20,
+    packagePrice: 45,
+    status: "Open"
+  };
+  state.awayFixtures = [awayFix];
+  state.awayRegistrations = [
+    {
+      id: "eoi-phoebe-group",
+      fixtureId: awayFix.id,
+      memberName: "Phoebe Miller",
+      memberType: "Child",
+      submittedBy: "Dave Smith",
+      groupId: "GRP-999",
+      treatAsGroup: true,
+      allocated: false,
+      outcome: "pending",
+      paid: false,
+      individualized: true
+    }
+  ];
+
+  h.pushCalls.length = 0;
+  h.window.adminSetAwayMemberOutcome(awayFix.id, "eoi-phoebe-group", "successful");
+  const succTargets = h.pushCalls.filter((p) => p.body.channel === "awayAllocated").map((p) => p.body.targetMemberName);
+  assert.deepEqual(succTargets, ["Phoebe Miller", "Gary Miller", "Dave Smith"], "Successful must notify individual member, linked guardian, and group submitter");
+
+  // Case 2: U18 child Phoebe Miller submitted by her own guardian Gary Miller -> deduplicated to 2 targets (Phoebe, Gary — NO duplicate to Gary!)
+  state.awayRegistrations[0].submittedBy = "Gary Miller";
+  h.pushCalls.length = 0;
+  h.window.adminSetAwayMemberOutcome(awayFix.id, "eoi-phoebe-group", "unsuccessful");
+  const unsuccTargets = h.pushCalls.filter((p) => p.body.channel === "awayUnsuccessful").map((p) => p.body.targetMemberName);
+  assert.deepEqual(unsuccTargets, ["Phoebe Miller", "Gary Miller"], "Unsuccessful must deduplicate when linked guardian and submitter are the same person");
+
+  // (c) FA Cup calendar helper, cup preservation helper, and cloud-sync preservation of Middlesbrough FA Cup
+  const calDates = extractCalendarDates(
+    { leagues: [{ calendar: ["2027-01-09T08:00Z", "2026-01-01T08:00Z"] }] },
+    new Date("2026-12-29T12:00:00Z").getTime()
+  );
+  assert.deepEqual(calDates, ["20270109"], "extractCalendarDates must extract upcoming YYYYMMDD cup matchdays");
+
+  const preservedCup = mergePreservingUnfetchedCompetitions(
+    [{ id: "H-412", opponent: "Hull City", competition: "Premier League", isHome: true, homeAway: "home", kickoffIso: "2027-01-02T15:00:00Z", dateDisplay: "Sat 2 Jan 2027", timeDisplay: "15:00", venue: "Stadium of Light" }],
+    FIXTURES_JSON,
+    new Date("2026-12-29T12:00:00Z").getTime()
+  );
+  assert.ok(preservedCup.some((f) => f.opponent === "Middlesbrough" && f.competition === "FA Cup"), "mergePreservingUnfetchedCompetitions must keep FA Cup vs Middlesbrough if cup feed returns empty");
+
+  // Simulate older Supabase cloud state that lacked Middlesbrough FA Cup -> applyIncomingCloudState must retain it!
+  await h.window.syncLiveSAFCFixtures();
+  vm.runInContext(`applyIncomingCloudState({ _syncTs: Date.now() + 1000, homeMatches: [{ id: "H-412", opponent: "Hull City", competition: "Premier League", date: "Sat 2 Jan 2027", kickoffIso: "2027-01-02T15:00:00Z", bookingStatus: "open", buses: [] }] }, true);`, h.ctx);
+  assert.ok(
+    state.homeMatches.some((m) => m.opponent === "Middlesbrough" && /FA Cup/i.test(m.competition)),
+    "applyIncomingCloudState must merge cached fixtures.json so older Supabase state never wipes FA Cup vs Middlesbrough"
+  );
 });

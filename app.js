@@ -565,6 +565,9 @@ var INITIAL_MASTER_FIXTURES = buildBaselineSchedule();
 var SEASON_HOME_MATCHES = buildHomeMatchesFromMaster(INITIAL_MASTER_FIXTURES, JSON.parse(localStorage.getItem("coxhoe_home_matches_v23") || "[]"));
 var SEASON_AWAY_FIXTURES = buildAwayFixturesFromMaster(INITIAL_MASTER_FIXTURES, JSON.parse(localStorage.getItem("coxhoe_away_fixtures_v23") || "[]"));
 
+window._cachedLiveHomeFixtures = INITIAL_MASTER_FIXTURES.filter(function(f) { return f.type === "HOME"; });
+window._cachedLiveAwayFixtures = INITIAL_MASTER_FIXTURES.filter(function(f) { return f.type === "AWAY"; });
+
 // Auto-Sync Sunderland AFC Home & Away Fixtures from ./fixtures.json (populated daily by GitHub Actions)
 window.syncLiveSAFCFixtures = async function() {
   var incomingFixtures = [];
@@ -598,9 +601,16 @@ window.syncLiveSAFCFixtures = async function() {
     return false;
   });
 
+  if (incomingHomeFixtures.length > 0) {
+    window._cachedLiveHomeFixtures = incomingHomeFixtures;
+  }
+  if (incomingAwayFixtures.length > 0) {
+    window._cachedLiveAwayFixtures = incomingAwayFixtures;
+  }
+
   // Always run deduplication & merge (even offline) so legacy duplicates are merged without losing bookings or EOIs
-  appState.homeMatches = deduplicateAndMergeHomeMatches(appState.homeMatches || [], incomingHomeFixtures, appState.bookings);
-  appState.awayFixtures = deduplicateAndMergeAwayFixtures(appState.awayFixtures || [], incomingAwayFixtures, appState.awayRegistrations);
+  appState.homeMatches = deduplicateAndMergeHomeMatches(appState.homeMatches || [], window._cachedLiveHomeFixtures || incomingHomeFixtures, appState.bookings);
+  appState.awayFixtures = deduplicateAndMergeAwayFixtures(appState.awayFixtures || [], window._cachedLiveAwayFixtures || incomingAwayFixtures, appState.awayRegistrations);
 
   // Keep masterFixtures aligned with synced upcoming home & away fixtures for the HUD spotlight
   var upcomingHomeMaster = getUpcomingHomeMatches().map(function(hm) {
@@ -1039,9 +1049,9 @@ function applyIncomingCloudState(stateData, forceApply) {
     }
   });
 
-  // Clean up any legacy duplicate homeMatches & awayFixtures from cloud state while preserving all bookings/EOIs
+  // Clean up any legacy duplicate homeMatches & awayFixtures from cloud state and merge latest fixtures.json while preserving all bookings/EOIs
   if (Array.isArray(appState.homeMatches) && typeof deduplicateAndMergeHomeMatches === "function") {
-    appState.homeMatches = deduplicateAndMergeHomeMatches(appState.homeMatches, [], appState.bookings);
+    appState.homeMatches = deduplicateAndMergeHomeMatches(appState.homeMatches, window._cachedLiveHomeFixtures || [], appState.bookings);
     var upcomingCloudHome = getUpcomingHomeMatches();
     if (upcomingCloudHome.length > 0) {
       var hasValidSel = upcomingCloudHome.some(function(m) { return String(m.id) === String(appState.selectedHomeMatchId); });
@@ -1049,7 +1059,7 @@ function applyIncomingCloudState(stateData, forceApply) {
     }
   }
   if (Array.isArray(appState.awayFixtures) && typeof deduplicateAndMergeAwayFixtures === "function") {
-    appState.awayFixtures = deduplicateAndMergeAwayFixtures(appState.awayFixtures, [], appState.awayRegistrations);
+    appState.awayFixtures = deduplicateAndMergeAwayFixtures(appState.awayFixtures, window._cachedLiveAwayFixtures || [], appState.awayRegistrations);
   }
 
   // Remove any locally selected football team IDs that were just claimed by another user
@@ -1921,13 +1931,7 @@ window.setUserSession = function(name, role, memberNo) {
   } catch (e) {}
 
   if (adminBar) {
-    if (actualRole === "admin") {
-      adminBar.style.display = "flex";
-      adminBar.style.background = "var(--safc-red)";
-      adminBar.innerHTML =
-        "<span>🛡️ COMMITTEE ADMIN MODE</span>" +
-        "<button class='admin-btn-pill' onclick='openAdminDrawer()'>⚙️ Admin Panel <span id='admin-panel-badge' class='badge-count' style='display:none;'>0</span></button>";
-    } else if (isAdminTestingMember) {
+    if (isAdminTestingMember) {
       adminBar.style.display = "flex";
       adminBar.style.background = "#1e1b4b";
       adminBar.innerHTML =
@@ -1935,6 +1939,7 @@ window.setUserSession = function(name, role, memberNo) {
         "<button class='admin-btn-pill' onclick=\"window.quickLogin('Graham (Secretary)', 'admin', 'ADMIN-01')\">🛡️ Return to Admin</button>";
     } else {
       adminBar.style.display = "none";
+      adminBar.innerHTML = "";
     }
   }
 
@@ -3251,6 +3256,7 @@ window.adminToggleBookingStatus = function(matchId) {
   if (!match) return;
   match.bookingStatus = (match.bookingStatus === "open") ? "draft" : "open";
   saveState();
+  window.pushMasterStateToCloud();
 
   var isOpen = (match.bookingStatus === "open");
   window.sendBackgroundPushNotification({
@@ -3260,7 +3266,8 @@ window.adminToggleBookingStatus = function(matchId) {
       ? "Branch coach seats are now open for Sunderland vs " + match.opponent + " on " + match.date + "."
       : "Coach bookings for Sunderland vs " + match.opponent + " are now closed.",
     targetTab: "view-travel",
-    excludeMemberName: appState.currentUser ? appState.currentUser.name : null
+    targetMemberName: null,
+    excludeMemberName: null
   });
 
   window.renderAdminBusesTool();
@@ -3653,11 +3660,90 @@ window.adminRunAllocationBackup = async function() {
 
 window.adminReassignBookingBus = async function(bookingId, newBusId) {
   var booking = (appState.bookings || []).find(function(b) { return String(b.id) === String(bookingId); });
-  if (!booking) return;
+  if (!booking) return false;
 
   var match = (appState.homeMatches || []).find(function(m) { return String(m.id) === String(booking.matchId); });
   var targetBusNum = parseInt(newBusId, 10) || 1;
   var prevBusNum = parseInt(booking.busId, 10) || 1;
+
+  if (prevBusNum === targetBusNum) return true;
+
+  var targetBusObj = (match && Array.isArray(match.buses))
+    ? match.buses.find(function(b, idx) { return String(b.busId || (idx + 1)) === String(targetBusNum); })
+    : null;
+  var busLabel = (targetBusObj && targetBusObj.title) ? targetBusObj.title : ("Bus " + targetBusNum);
+
+  // 1. Capacity Enforcement: block move if target bus is already at full capacity
+  if (targetBusObj) {
+    var totalCap = parseInt(targetBusObj.capacity, 10);
+    if (isNaN(totalCap) || totalCap <= 0) totalCap = 53;
+
+    var currentOccupied = 0;
+    (appState.bookings || []).forEach(function(b) {
+      if (!b || String(b.matchId) !== String(booking.matchId)) return;
+      if (String(b.id) === String(booking.id)) return;
+      if ((parseInt(b.busId, 10) || 1) === targetBusNum) {
+        var seats = (b.adults || 0) + (b.juniors || 0);
+        currentOccupied += (seats > 0 ? seats : 1);
+      }
+    });
+
+    var movingSeats = ((booking.adults || 0) + (booking.juniors || 0)) || 1;
+    if (currentOccupied + movingSeats > totalCap) {
+      alert("Cannot move passenger: " + busLabel + " is at full capacity (" + currentOccupied + "/" + totalCap + ").");
+      if (match) window.filterAdminManifest(match);
+      return false;
+    }
+  }
+
+  // 2. U18 Family Separation Safeguarding Warning
+  var sameMatchBookings = (appState.bookings || []).filter(function(b) {
+    return b && String(b.matchId) === String(booking.matchId) && String(b.id) !== String(booking.id);
+  });
+
+  var isBookingU18 = function(bk) {
+    if (!bk) return false;
+    var uRec = (appState.users || []).find(function(u) {
+      return u && u.name && bk.name && u.name.trim().toLowerCase() === bk.name.trim().toLowerCase();
+    });
+    if (uRec && isMemberUnder18(uRec)) return true;
+    return (bk.juniors || 0) > 0 && (bk.adults || 0) === 0;
+  };
+
+  var separation = null;
+  var movingLower = String(booking.name || "").trim().toLowerCase();
+
+  if (isBookingU18(booking)) {
+    // Moving a U18 child: check if their linked adult/guardian is booked on this match on a different bus
+    var guardianName = (typeof getLinkedGuardianForMemberName === "function" ? getLinkedGuardianForMemberName(booking.name) : null) || booking.bookedBy;
+    if (guardianName && guardianName.trim().toLowerCase() !== movingLower) {
+      var adultBooking = sameMatchBookings.find(function(other) {
+        return other.name && other.name.trim().toLowerCase() === guardianName.trim().toLowerCase();
+      });
+      if (adultBooking && (parseInt(adultBooking.busId, 10) || 1) !== targetBusNum) {
+        separation = { childName: booking.name, adultName: adultBooking.name };
+      }
+    }
+  } else {
+    // Moving an adult: check if any linked U18 child is booked on this match on a different bus
+    var separatedChild = sameMatchBookings.find(function(other) {
+      if (!isBookingU18(other)) return false;
+      var otherGuardian = (typeof getLinkedGuardianForMemberName === "function" ? getLinkedGuardianForMemberName(other.name) : null) || other.bookedBy;
+      var isLinkedToAdult = otherGuardian && otherGuardian.trim().toLowerCase() === movingLower;
+      return isLinkedToAdult && (parseInt(other.busId, 10) || 1) !== targetBusNum;
+    });
+    if (separatedChild) {
+      separation = { childName: separatedChild.name, adultName: booking.name };
+    }
+  }
+
+  if (separation) {
+    var proceed = confirm("⚠️ Safeguarding Warning: Moving " + booking.name + " will separate U18 member " + separation.childName + " from their linked adult " + separation.adultName + ". Are you sure you want to continue?");
+    if (!proceed) {
+      if (match) window.filterAdminManifest(match);
+      return false;
+    }
+  }
 
   booking.busId = targetBusNum;
   booking.manualBusOverride = true;
@@ -3669,23 +3755,20 @@ window.adminReassignBookingBus = async function(bookingId, newBusId) {
     sbClient.from("bus_bookings").update({ bus_id: booking.busId }).eq("id", booking.id).then(function() {});
   }
 
-  if (prevBusNum !== targetBusNum) {
-    var targetBusObj = match && match.buses ? match.buses.find(function(b) { return String(b.busId) === String(targetBusNum); }) : null;
-    var busLabel = targetBusObj ? targetBusObj.title : ("Bus #" + targetBusNum);
-    window.sendBackgroundPushNotification({
-      channel: "busConfirmed",
-      title: "🚌 Bus Assignment Updated: " + (match ? match.opponent + " (H)" : "Matchday Coach"),
-      body: booking.name + " has been moved to Bus #" + targetBusNum + " (" + busLabel + ").",
-      targetTab: "view-travel",
-      targetMemberName: booking.bookedBy || booking.name
-    });
-  }
+  window.sendBackgroundPushNotification({
+    channel: "busConfirmed",
+    title: "🚌 Bus Assignment Updated: " + (match ? match.opponent + " (H)" : "Matchday Coach"),
+    body: booking.name + " has been moved to Bus #" + targetBusNum + " (" + busLabel + ").",
+    targetTab: "view-travel",
+    targetMemberName: booking.bookedBy || booking.name
+  });
 
   if (match) {
     renderAdminAllocationPreviewForMatch(match);
     window.filterAdminManifest(match);
   }
   renderBusBookingView();
+  return true;
 };
 
 // --- OFFLINE DOOR CHECK-IN QUEUE ---
@@ -4497,7 +4580,8 @@ window.toggleAwayFixtureStatus = function(fixtureId) {
       ? "Expressions of interest for " + fix.opponent + " (A) have now closed."
       : "Expressions of interest are now open for " + fix.opponent + " (A) on " + fix.date + "!",
     targetTab: "view-travel",
-    excludeMemberName: appState.currentUser ? appState.currentUser.name : null
+    targetMemberName: null,
+    excludeMemberName: null
   });
   window.renderAdminAwayFixture();
   renderMemberAwayView();
@@ -4521,6 +4605,57 @@ window.confirmAwayQuota = function(fixtureId) {
   }
 };
 
+function getLinkedGuardianForMemberName(memberName) {
+  if (!memberName) return null;
+  var lower = String(memberName).trim().toLowerCase();
+  var userRec = (appState.users || []).find(function(u) {
+    return u && u.name && u.name.trim().toLowerCase() === lower;
+  });
+  if (userRec && userRec.linkedGuardian) {
+    return userRec.linkedGuardian;
+  }
+  // Fallback to approved Parent/Guardian relationship in friendsAndFamily
+  var parentLink = (appState.friendsAndFamily || []).find(function(f) {
+    if (!f || f.status !== "approved") return false;
+    var ownerMatch = f.owner && f.owner.trim().toLowerCase() === lower && (f.relation === "Parent" || f.relation === "Guardian");
+    var targetMatch = f.targetName && f.targetName.trim().toLowerCase() === lower && (f.type === "Child" || f.relation === "Child" || f.relation === "Son" || f.relation === "Daughter");
+    return ownerMatch || targetMatch;
+  });
+  if (parentLink) {
+    return parentLink.owner.trim().toLowerCase() === lower ? parentLink.targetName : parentLink.owner;
+  }
+  return null;
+}
+
+function getAwayNotificationRecipients(reg) {
+  var recipients = [];
+  var seen = {};
+  var addUnique = function(name, role) {
+    if (!name || !String(name).trim()) return;
+    var trimmed = String(name).trim();
+    var key = trimmed.toLowerCase();
+    if (seen[key]) return;
+    seen[key] = true;
+    recipients.push({ name: trimmed, role: role });
+  };
+
+  // 1. Always notify the individual member
+  addUnique(reg.memberName, "member");
+
+  // 2. If U18 child / has a linked guardian, also notify the linked guardian
+  var guardian = getLinkedGuardianForMemberName(reg.memberName);
+  if (guardian) {
+    addUnique(guardian, "guardian");
+  }
+
+  // 3. If registered as part of a group or submitted by another member, also notify the submitter
+  if (reg.submittedBy) {
+    addUnique(reg.submittedBy, "submitter");
+  }
+
+  return recipients;
+}
+
 window.adminSetAwayMemberOutcome = function(fixtureId, regIdOrMemberName, outcome) {
   var fixObj = (appState.awayFixtures || []).find(function(f) { return String(f.id) === String(fixtureId); });
   var reg = (appState.awayRegistrations || []).find(function(r) {
@@ -4542,41 +4677,32 @@ window.adminSetAwayMemberOutcome = function(fixtureId, regIdOrMemberName, outcom
     ? "Price TBA — open the app for details."
     : ("Total due: £" + unitPrice.toFixed(2) + ". Open the app to pay.");
 
-  if (isSuccess) {
-    window.sendBackgroundPushNotification({
-      channel: "awayAllocated",
-      title: "🎉 Away Ticket Successful: " + opp + " (A)",
-      body: reg.memberName + " has been allocated an away ticket for " + opp + " (A). " + priceText,
-      targetTab: "view-travel",
-      targetMemberName: reg.memberName
-    });
-    if (reg.submittedBy && reg.submittedBy !== reg.memberName) {
+  var recipients = getAwayNotificationRecipients(reg);
+  recipients.forEach(function(rec) {
+    if (isSuccess) {
+      var succBody = rec.role === "member"
+        ? (reg.memberName + " has been allocated an away ticket for " + opp + " (A). " + priceText)
+        : (reg.memberName + " (" + (rec.role === "guardian" ? "your linked U18 member" : "from your group submission") + ") has been allocated an away ticket for " + opp + " (A). " + priceText);
       window.sendBackgroundPushNotification({
         channel: "awayAllocated",
         title: "🎉 Away Ticket Successful: " + opp + " (A)",
-        body: reg.memberName + " (from your submission) has been allocated an away ticket for " + opp + " (A). " + priceText,
+        body: succBody,
         targetTab: "view-travel",
-        targetMemberName: reg.submittedBy
+        targetMemberName: rec.name
       });
-    }
-  } else {
-    window.sendBackgroundPushNotification({
-      channel: "awayUnsuccessful",
-      title: "ℹ️ Away Ticket Unsuccessful: " + opp + " (A)",
-      body: "Unfortunately " + reg.memberName + "'s ticket application for " + opp + " (A)" + (matchDate ? (" on " + matchDate) : "") + " was unsuccessful this time.",
-      targetTab: "view-travel",
-      targetMemberName: reg.memberName
-    });
-    if (reg.submittedBy && reg.submittedBy !== reg.memberName) {
+    } else {
+      var unsuccBody = rec.role === "member"
+        ? ("Unfortunately " + reg.memberName + "'s ticket application for " + opp + " (A)" + (matchDate ? (" on " + matchDate) : "") + " was unsuccessful this time.")
+        : ("Unfortunately " + reg.memberName + "'s ticket application (" + (rec.role === "guardian" ? "linked U18 member" : "from your group submission") + ") for " + opp + " (A)" + (matchDate ? (" on " + matchDate) : "") + " was unsuccessful this time.");
       window.sendBackgroundPushNotification({
         channel: "awayUnsuccessful",
         title: "ℹ️ Away Ticket Unsuccessful: " + opp + " (A)",
-        body: "Unfortunately " + reg.memberName + "'s ticket application for " + opp + " (A) was unsuccessful this time.",
+        body: unsuccBody,
         targetTab: "view-travel",
-        targetMemberName: reg.submittedBy
+        targetMemberName: rec.name
       });
     }
-  }
+  });
 
   window.renderAdminAwayFixture();
   renderMemberAwayView();
@@ -4607,12 +4733,15 @@ window.notifyAwayUnsuccessful = function(fixtureId) {
   unsuccessful.forEach(function(r) {
     r.outcome = "unsuccessful";
     r.notifiedAt = new Date().toISOString();
-    window.sendBackgroundPushNotification({
-      channel: "awayUnsuccessful",
-      title: "ℹ️ Away Ticket Unsuccessful: " + fix.opponent + " (A)",
-      body: "Unfortunately " + r.memberName + "'s ticket application for " + fix.opponent + " (A) on " + fix.date + " was unsuccessful this time.",
-      targetTab: "view-travel",
-      targetMemberName: r.memberName
+    var recipients = getAwayNotificationRecipients(r);
+    recipients.forEach(function(rec) {
+      window.sendBackgroundPushNotification({
+        channel: "awayUnsuccessful",
+        title: "ℹ️ Away Ticket Unsuccessful: " + fix.opponent + " (A)",
+        body: "Unfortunately " + r.memberName + "'s ticket application for " + fix.opponent + " (A) on " + fix.date + " was unsuccessful this time.",
+        targetTab: "view-travel",
+        targetMemberName: rec.name
+      });
     });
   });
   saveState();
@@ -6789,7 +6918,7 @@ window.openBookingModal = async function() {
   await window.pushMasterStateToCloud();
 
   window.sendBackgroundPushNotification({
-    channel: "busBooking",
+    channel: "busConfirmed",
     title: pricing.isFree ? "🚌 Free Bus Seat Confirmed" : "🚌 Coach Seat Confirmed",
     body: bookedNames.join(", ") + " booked vs " + activeMatch.opponent + " from " + chosenStop + (pricing.isFree ? " (FREE)" : (" (£" + total.toFixed(2) + ")")) + ".",
     targetTab: "view-travel",
@@ -6830,7 +6959,7 @@ window.cancelMyBooking = function(bookingId) {
     });
   } else {
     window.sendBackgroundPushNotification({
-      channel: "busBooking",
+      channel: "busConfirmed",
       title: "🚌 Coach Seat Cancelled",
       body: "Your seat for " + booking.name + " has been cancelled and returned to the branch pool.",
       targetTab: "view-travel",
