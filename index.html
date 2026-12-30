@@ -25,6 +25,10 @@
         document.documentElement.setAttribute('data-theme', savedSurface);
         var savedStrip = localStorage.getItem('safc_active_theme') || '1990-vaux-home';
         document.documentElement.setAttribute('data-strip', savedStrip);
+        var savedSize = localStorage.getItem('safc_font_size') || localStorage.getItem('safc_ui_size') || 'medium';
+        if (savedSize !== 'small' && savedSize !== 'medium' && savedSize !== 'large') savedSize = 'medium';
+        document.documentElement.setAttribute('data-font-size', savedSize);
+        document.documentElement.setAttribute('data-ui-size', savedSize);
       } catch (e) {}
     })();
     if ('serviceWorker' in navigator) {
@@ -1221,23 +1225,26 @@
     <!-- 1. Accessibility & Text/Button Sizing (WCAG 2.2 AA) -->
     <div class="card" style="border-top:3px solid var(--safc-gold);">
       <div class="flex-between">
-        <strong>📐 Text, Buttons &amp; Accessibility</strong>
+        <strong>📐 Text Size &amp; Accessibility</strong>
         <span id="ui-size-badge" class="badge-gold">Medium</span>
       </div>
-      <p class="text-xs text-muted mt-1">Adjust text scale, button tap height (WCAG 44px+), and visual comfort.</p>
+      <div class="flex-between mt-1" style="gap:8px; flex-wrap:wrap;">
+        <p class="text-xs text-muted" style="margin:0;">Tap a size to scale text across the entire app immediately.</p>
+        <span id="ui-size-autosave-note" class="autosave-pill" aria-live="polite">✓ Saved automatically</span>
+      </div>
 
       <div class="size-picker-grid" style="margin-bottom:12px;">
-        <button type="button" id="size-btn-small" class="size-option-btn" onclick="window.setAppUISize('small')">
-          <strong style="font-size:12px;">Small</strong>
-          <span style="font-size:10px;">Compact</span>
+        <button type="button" id="size-btn-small" class="size-option-btn" onclick="window.setAppUISize('small')" aria-pressed="false">
+          <strong class="size-opt-title">Small</strong>
+          <span class="size-opt-sub">Compact</span>
         </button>
-        <button type="button" id="size-btn-medium" class="size-option-btn active" onclick="window.setAppUISize('medium')">
-          <strong style="font-size:14px;">Medium</strong>
-          <span style="font-size:10px;">Default</span>
+        <button type="button" id="size-btn-medium" class="size-option-btn active" onclick="window.setAppUISize('medium')" aria-pressed="true">
+          <strong class="size-opt-title">Medium</strong>
+          <span class="size-opt-sub">Default</span>
         </button>
-        <button type="button" id="size-btn-large" class="size-option-btn" onclick="window.setAppUISize('large')">
-          <strong style="font-size:16px;">Large</strong>
-          <span style="font-size:10px;">Terrace</span>
+        <button type="button" id="size-btn-large" class="size-option-btn" onclick="window.setAppUISize('large')" aria-pressed="false">
+          <strong class="size-opt-title">Large</strong>
+          <span class="size-opt-sub">Terrace</span>
         </button>
       </div>
 
@@ -1245,7 +1252,7 @@
         <label class="settings-toggle-row">
           <div>
             <strong>☀️ High-Contrast Sunlight Mode</strong>
-            <div style="font-size:10px; color:var(--text-muted);">Boosts contrast (7:1+) and borders for outdoor turnstile glare</div>
+            <div class="settings-toggle-desc">Boosts contrast (7:1+) and borders for outdoor turnstile glare</div>
           </div>
           <input type="checkbox" id="pref-high-contrast" onchange="window.toggleHighContrastMode(this.checked)" />
         </label>
@@ -1253,7 +1260,7 @@
         <label class="settings-toggle-row">
           <div>
             <strong>🛑 Reduce Motion &amp; Animations</strong>
-            <div style="font-size:10px; color:var(--text-muted);">Disables UI transitions and pulsing effects</div>
+            <div class="settings-toggle-desc">Disables UI transitions and pulsing effects</div>
           </div>
           <input type="checkbox" id="pref-reduce-motion" onchange="window.updateExtendedSettings()" />
         </label>
@@ -1261,7 +1268,7 @@
         <label class="settings-toggle-row">
           <div>
             <strong>👁️ Colour-Blind Safe Indicators</strong>
-            <div style="font-size:10px; color:var(--text-muted);">Adds distinct borders &amp; patterns to status badges and grid squares</div>
+            <div class="settings-toggle-desc">Adds distinct borders &amp; patterns to status badges and grid squares</div>
           </div>
           <input type="checkbox" id="pref-colorblind-safe" onchange="window.updateExtendedSettings()" />
         </label>
@@ -1505,7 +1512,7 @@
     <!-- 7. App Diagnostics & Cache Reset -->
     <div class="card">
       <div class="flex-between" style="margin-bottom:6px;">
-        <span class="text-xs text-muted">PWA Build: <strong>v28 (Modern UI &amp; Historic Strips)</strong></span>
+        <span class="text-xs text-muted">PWA Build: <strong>v29 (Scroll, Live DMs &amp; Readable Text)</strong></span>
         <span id="sw-cache-status" class="badge-gold">Service Worker Active</span>
       </div>
       <button type="button" class="btn btn-outline btn-sm" style="width:100%;" onclick="window.forceRefreshAppCache()">

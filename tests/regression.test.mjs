@@ -16,6 +16,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, "..");
 
 const INDEX_HTML = fs.readFileSync(path.join(ROOT_DIR, "index.html"), "utf8");
+const STYLES_CSS = fs.readFileSync(path.join(ROOT_DIR, "styles.css"), "utf8");
 const APP_JS = fs.readFileSync(path.join(ROOT_DIR, "app.js"), "utf8");
 const SW_JS = fs.readFileSync(path.join(ROOT_DIR, "sw.js"), "utf8");
 const AGENTS_MD = fs.readFileSync(path.join(ROOT_DIR, "AGENTS.md"), "utf8");
@@ -33,6 +34,11 @@ function createAppTestHarness(options = {}) {
   const supabaseWrites = [];
   const consoleErrors = [];
   const uncaughtErrors = [];
+  const realtimeChannels = [];
+  const removedRealtimeChannels = [];
+  const swMessageListeners = [];
+  const activeIntervals = new Map();
+  let nextIntervalId = 100;
   let forcePushError = options.forcePushError || null;
   let confirmResult = true;
 
@@ -66,7 +72,7 @@ function createAppTestHarness(options = {}) {
       this.value = "";
       this.textContent = "";
       this._innerHTML = "";
-      this.style = { display: "", cssText: "", width: "", background: "", color: "" };
+      this.style = { display: "", cssText: "", width: "", background: "", color: "", overflow: "" };
       this.disabled = false;
       this.checked = false;
       this.selected = false;
@@ -81,6 +87,7 @@ function createAppTestHarness(options = {}) {
       this._className = "";
       this.scrollTop = 0;
       this.scrollHeight = 100;
+      this.clientHeight = 100;
       this.width = 0;
       this.height = 0;
     }
@@ -204,6 +211,20 @@ function createAppTestHarness(options = {}) {
         this.children.push(sel);
         if (sel.id) elementsById.set(sel.id, sel);
       }
+      // Also capture <div id='...'> (e.g. #active-dm-feed) rendered dynamically
+      const divIdRe = /<div\b([^>]*\bid\s*=\s*(?:"([^"]*)"|'([^']*)')[^>]*)>/gi;
+      while ((m = divIdRe.exec(this._innerHTML)) !== null) {
+        const attrsStr = m[1];
+        const divEl = new MockElement("div");
+        const attrRe = /([a-zA-Z0-9_-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
+        let am;
+        while ((am = attrRe.exec(attrsStr)) !== null) {
+          divEl.setAttribute(am[1], am[2] !== undefined ? am[2] : am[3]);
+        }
+        divEl.parentNode = this;
+        this.children.push(divEl);
+        if (divEl.id) elementsById.set(divEl.id, divEl);
+      }
     }
     getContext(type) {
       if (this.tagName === "CANVAS" && type === "2d") {
@@ -282,6 +303,7 @@ function createAppTestHarness(options = {}) {
   docEl.style.getPropertyValue = (k) => docEl.style._vars[k] || "";
 
   const docMock = {
+    visibilityState: "visible",
     body: new MockElement("body", "__body"),
     documentElement: docEl,
     getElementById(id) {
@@ -378,9 +400,24 @@ function createAppTestHarness(options = {}) {
       async signOut() { return { error: null }; },
       async getSession() { return { data: { session: null }, error: null }; }
     },
-    channel() {
-      const ch = { on() { return ch; }, subscribe() { return ch; } };
+    channel(name) {
+      const ch = {
+        name: String(name || "unnamed"),
+        callbacks: [],
+        on(evt, filter, cb) {
+          ch.callbacks.push({ evt, filter, cb });
+          return ch;
+        },
+        subscribe() {
+          ch.subscribed = true;
+          return ch;
+        }
+      };
+      realtimeChannels.push(ch);
       return ch;
+    },
+    removeChannel(ch) {
+      removedRealtimeChannels.push(ch);
     }
   };
 
@@ -423,7 +460,9 @@ function createAppTestHarness(options = {}) {
       onLine: true,
       clipboard: { writeText: async () => {} },
       serviceWorker: {
-        addEventListener() {},
+        addEventListener(evt, fn) {
+          if (evt === "message") swMessageListeners.push(fn);
+        },
         getRegistration: async () => null,
         ready: Promise.resolve({ pushManager: { getSubscription: async () => null } })
       }
@@ -440,8 +479,14 @@ function createAppTestHarness(options = {}) {
     prompt() { return "1234"; },
     setTimeout(fn) { return 1; },
     clearTimeout() {},
-    setInterval() { return 1; },
-    clearInterval() {},
+    setInterval(fn, ms) {
+      const id = ++nextIntervalId;
+      activeIntervals.set(id, { fn, ms });
+      return id;
+    },
+    clearInterval(id) {
+      activeIntervals.delete(id);
+    },
     URL: { createObjectURL() { return "blob:mock"; }, revokeObjectURL() {} },
     Blob: class MockBlob { constructor(parts, opts) { this.parts = parts; this.opts = opts; } },
     FileReader: MockFileReader,
@@ -581,6 +626,10 @@ function createAppTestHarness(options = {}) {
     supabaseWrites,
     consoleErrors,
     uncaughtErrors,
+    realtimeChannels,
+    removedRealtimeChannels,
+    swMessageListeners,
+    activeIntervals,
     setForcePushError,
     setConfirmResult
   };
@@ -589,11 +638,11 @@ function createAppTestHarness(options = {}) {
 // =========================================================================
 // TEST 1: APP LOAD, ZERO UNCAUGHT JS ERRORS, SW CACHE BUMP & AGENTS.MD
 // =========================================================================
-test("1. App loads with zero uncaught JS errors, sw.js is v28, and AGENTS.md contains all non-negotiable rules", () => {
+test("1. App loads with zero uncaught JS errors, sw.js is v29, and AGENTS.md contains all non-negotiable rules", () => {
   const h = createAppTestHarness();
   assert.equal(h.uncaughtErrors.length, 0, "Expected zero uncaught JS errors on app load: " + (h.uncaughtErrors[0] && h.uncaughtErrors[0].stack));
   assert.ok(h.getState(), "appState should be initialized");
-  assert.match(SW_JS, /CACHE_VERSION\s*=\s*['"]coxhoe-safc-v28['"]/, "sw.js must be bumped to coxhoe-safc-v28");
+  assert.match(SW_JS, /CACHE_VERSION\s*=\s*['"]coxhoe-safc-v29['"]/, "sw.js must be bumped to coxhoe-safc-v29");
   assert.match(AGENTS_MD, /SAFC-/, "AGENTS.md must document U18 invite codes");
   assert.match(AGENTS_MD, /manualBusOverride|Manual Admin Bus Reassignment/i, "AGENTS.md must document manual bus reassignment");
   assert.match(AGENTS_MD, /Capacity Enforcement/i, "AGENTS.md must document manual move capacity enforcement");
@@ -602,6 +651,9 @@ test("1. App loads with zero uncaught JS errors, sw.js is v28, and AGENTS.md con
   assert.match(AGENTS_MD, /\+£5\.00 per seat surcharge|\+£5/i, "AGENTS.md must document +£5 Home Bus surcharge");
   assert.match(AGENTS_MD, /data-theme="light" \| "dark" \| "glass"|Surface Theme/i, "AGENTS.md must document light/dark/glass surface themes");
   assert.match(AGENTS_MD, /1986-patrick-away.*1994-avec-gk.*2026-hummel-elvis/s, "AGENTS.md must document all 10 preserved historic SAFC strips");
+  assert.match(AGENTS_MD, /Vertical Scrolling & Bottom-Nav Clearance/i, "AGENTS.md must document scrollability and bottom-nav clearance");
+  assert.match(AGENTS_MD, /Real-Time Open Private DMs/i, "AGENTS.md must document live real-time open Private DMs");
+  assert.match(AGENTS_MD, /Live Auto-Saving S \/ M \/ L Text Scaling/i, "AGENTS.md must document live auto-saving S/M/L scaling");
   assert.match(AGENTS_MD, /npm test/, "AGENTS.md must enforce mandatory npm test");
 });
 
@@ -1576,4 +1628,163 @@ test("13. v28 Navigation & UX: Top header has Comms + Profile only (no QR pass, 
   assert.equal(h.document.getElementById("bottom-bar").style.display, "none");
   assert.equal(h.document.getElementById("header-actions").style.display, "none", "Locked U18 holding screen must also hide header Comms/Profile actions");
 });
+
+// =========================================================================
+// TEST 14: v29 SCROLLABILITY IN ADMIN, PROFILE SETTINGS & BOTTOM SHEETS
+// =========================================================================
+test("14. v29 Scrollability: Admin & Settings drawers open with display:flex, clear body scroll lock on close/tab switch, and styles.css enforces min-height:0 + overflow-y:auto + bottom clearance", () => {
+  const h = createAppTestHarness();
+  const state = h.getState();
+
+  // Verify CSS enforces flex-column drawers, min-height:0, vertical touch scrolling, overscroll containment, and bottom-nav clearance
+  assert.match(STYLES_CSS, /#admin-drawer:not\(\.hidden\),\s*#settings-drawer:not\(\.hidden\)\s*\{[^}]*display:\s*flex\s*!important/s, "Visible Admin and Settings drawers must stay display:flex");
+  assert.match(STYLES_CSS, /#admin-drawer\s*>\s*\.drawer-content,\s*#settings-drawer\s*>\s*\.drawer-content\s*\{[^}]*min-height:\s*0;[^}]*overflow-y:\s*auto;[^}]*-webkit-overflow-scrolling:\s*touch;[^}]*overscroll-behavior:\s*contain;/s, "Drawer scroll containers must have min-height:0, overflow-y:auto, touch scrolling, and overscroll-behavior:contain");
+  assert.match(STYLES_CSS, /#admin-drawer\s*>\s*\.drawer-content,\s*#settings-drawer\s*>\s*\.drawer-content\s*\{[^}]*padding:[^;]*calc\(112px \+ env\(safe-area-inset-bottom/s, "Drawer scroll containers must clear the fixed bottom nav bar");
+  assert.match(STYLES_CSS, /\.tab-view\s*\{[^}]*padding:[^;]*calc\(104px \+ env\(safe-area-inset-bottom/s, "Full-page views must clear the fixed bottom nav bar");
+  assert.match(STYLES_CSS, /\.modal-sheet,\s*\.bottom-sheet\s*\{[^}]*min-height:\s*0;[^}]*overflow-y:\s*auto;[^}]*overscroll-behavior:\s*contain;/s, "Bottom sheets and modals must scroll vertically with overscroll-behavior:contain");
+
+  // Log in as Admin and open Admin drawer -> must set display:'flex' (NEVER 'block') and lock body scroll
+  const admin = state.users.find((u) => u.role === "admin");
+  h.window.setUserSession(admin.name, "admin");
+  h.window.openAdminDrawer();
+  const adminDrawer = h.document.getElementById("admin-drawer");
+  assert.equal(adminDrawer.style.display, "flex", "openAdminDrawer must set display:flex so .drawer-content scrolls");
+  assert.equal(h.document.body.style.overflow, "hidden", "Body scroll lock should engage while Admin drawer is open");
+
+  // Switching to Buses subtab renders bus controls + Add Bus inside scrollable Admin drawer
+  h.window.switchAdminTool("buses");
+  assert.equal(h.document.getElementById("admin-pane-buses").style.display, "block", "Admin Buses pane must be active");
+  assert.match(INDEX_HTML, /id="admin-match-buses-container"/, "Admin Buses container must exist");
+  assert.match(INDEX_HTML, /adminAddBusToSelectedMatch|\+ Add Bus/i, "Add Bus control must be present in Admin Buses pane");
+
+  // Closing Admin drawer must restore body scroll cleanly
+  h.window.closeAdminDrawer();
+  assert.equal(adminDrawer.style.display, "none");
+  assert.equal(h.document.body.style.overflow, "", "closeAdminDrawer must clear body scroll lock");
+
+  // Opening Profile -> App Settings drawer must set display:'flex' and lock body scroll
+  h.window.openSettingsDrawer();
+  const settingsDrawer = h.document.getElementById("settings-drawer");
+  assert.equal(settingsDrawer.style.display, "flex", "openSettingsDrawer must set display:flex so Settings scrolls");
+  assert.equal(h.document.body.style.overflow, "hidden", "Body scroll lock should engage while Settings drawer is open");
+
+  // Switching main tabs while a drawer/sheet is open must close overlays and clear body scroll lock
+  h.window.openBottomSheet("sheet-home-bus-booking");
+  h.window.switchTab("view-travel", h.document.getElementById("nav-travel"));
+  assert.equal(h.document.getElementById("sheet-home-bus-booking").style.display, "none", "switchTab must close bottom sheets");
+  assert.equal(h.document.getElementById("settings-drawer").style.display, "none", "switchTab must close Settings drawer");
+  assert.equal(h.document.body.style.overflow, "", "switchTab must leave body scroll cleanly unlocked");
+});
+
+// =========================================================================
+// TEST 15: v29 REAL-TIME PRIVATE DMs IN COMMS (WHATSAPP-STYLE LIVE UPDATES)
+// =========================================================================
+test("15. v29 Real-Time Private DMs: open DM thread subscribes to Realtime + 4s poll + SW push bridge, updates DOM live with zero duplicates & draft preservation, and cleans up on leave", () => {
+  const h = createAppTestHarness();
+  const state = h.getState();
+
+  // Verify sw.js broadcasts PUSH_RECEIVED via postMessage to open clients
+  assert.match(SW_JS, /type:\s*['"]PUSH_RECEIVED['"]/, "sw.js push handler must broadcast PUSH_RECEIVED to open clients");
+  assert.match(SW_JS, /client\.postMessage/, "sw.js must postMessage to window clients on incoming push");
+
+  // Log in as Gary Miller and open Comms -> Messages -> Private DMs with Dave Smith
+  const gary = state.users.find((u) => u.name === "Gary Miller");
+  h.window.setUserSession(gary.name, "member");
+  state.directMessages = [
+    { id: "dm-init-1", from: "Dave Smith", to: "Gary Miller", text: "What time is the bus leaving?", time: "10:00", timestamp: Date.now() - 60000 }
+  ];
+
+  h.window.openCommsView("messages");
+  h.window._activeDMRecipient = "Dave Smith";
+  h.window.switchCommsSubTab("dm");
+
+  // Verify Realtime channel and 4-second visible fallback poll started
+  const dmChannels = h.realtimeChannels.filter((c) => c.name.startsWith("dm-live-thread-"));
+  assert.ok(dmChannels.length >= 1, "Opening Private DM thread must subscribe to dedicated Supabase Realtime channel");
+  assert.ok([...h.activeIntervals.values()].some((t) => t.ms === 4000), "Opening visible Private DM thread must start 4-second fallback poll");
+
+  // Simulate user typing a draft message in #dm-message-input
+  const draftInput = h.document.getElementById("dm-message-input");
+  assert.ok(draftInput, "#dm-message-input must be mounted in open DM thread");
+  draftInput.value = "Draft reply in progress...";
+
+  // Dispatch simulated Service Worker PUSH_RECEIVED event with a new DM from Dave Smith
+  assert.ok(h.swMessageListeners.length >= 1, "app.js must register a navigator.serviceWorker message listener");
+  const incomingPushPayload = {
+    type: "PUSH_RECEIVED",
+    channel: "privateDms",
+    title: "💬 Message from Dave Smith",
+    body: "See you at Coxhoe Londis at 10:45!",
+    targetTab: "view-comms",
+    sender: "Dave Smith",
+    dmMessage: {
+      id: "dm-live-99",
+      from: "Dave Smith",
+      to: "Gary Miller",
+      text: "See you at Coxhoe Londis at 10:45!",
+      time: "10:05",
+      timestamp: Date.now()
+    }
+  };
+  h.swMessageListeners.forEach((fn) => fn({ data: incomingPushPayload }));
+
+  const feedEl = h.document.getElementById("active-dm-feed");
+  assert.ok(feedEl, "#active-dm-feed must exist");
+  assert.match(feedEl.innerHTML, /See you at Coxhoe Londis at 10:45!/, "Incoming SW push DM must render live inside #active-dm-feed without leaving the thread");
+  assert.equal(h.document.getElementById("dm-message-input").value, "Draft reply in progress...", "Live incoming DM update must NOT wipe the user's typed draft");
+
+  // Dispatch the exact same message again (duplicate push / cloud sync overlap) -> MUST NOT duplicate!
+  h.window.handleIncomingDirectMessageEvent(incomingPushPayload);
+  const occurrences = (feedEl.innerHTML.match(/See you at Coxhoe Londis at 10:45!/g) || []).length;
+  assert.equal(occurrences, 1, "Duplicate DM deliveries must be deduplicated cleanly");
+  assert.equal(state.directMessages.filter((m) => m.id === "dm-live-99").length, 1, "appState.directMessages must contain only one copy of dm-live-99");
+
+  // Leaving the DM tab / switching to Home must clean up Realtime channel and clear the 4s fallback poll
+  h.window.switchTab("view-hud", h.document.getElementById("nav-home"));
+  assert.ok(h.removedRealtimeChannels.length >= 1, "Leaving DM thread must remove the dedicated Supabase Realtime channel");
+  assert.equal([...h.activeIntervals.values()].some((t) => t.ms === 4000), false, "Leaving DM thread must clear the 4s fallback poll interval");
+});
+
+// =========================================================================
+// TEST 16: v29 READABLE BASE TEXT & LIVE AUTO-SAVING S / M / L SCALING
+// =========================================================================
+test("16. v29 Typography & Scaling: Small/Medium/Large scales html[data-font-size] via rem (including Settings), applies live, auto-saves, and restores across reload", () => {
+  // Verify styles.css defines distinct root font-size steps & rem scaling for body, Settings, and DM bubbles
+  assert.match(STYLES_CSS, /html\[data-font-size="small"\][^{]*\{\s*font-size:\s*14\.5px;/s, "Small scale must set root font-size: 14.5px");
+  assert.match(STYLES_CSS, /html\[data-font-size="medium"\][^{]*\{\s*font-size:\s*16px;/s, "Medium scale must set root font-size: 16px");
+  assert.match(STYLES_CSS, /html\[data-font-size="large"\][^{]*\{\s*font-size:\s*19px;/s, "Large scale must set root font-size: 19px");
+  assert.match(STYLES_CSS, /\.dm-msg-bubble\s*\{[^}]*font-size:\s*0\.96875rem;/s, "DM bubbles must use readable ~15.5px rem typography");
+  assert.match(INDEX_HTML, /id="ui-size-autosave-note"/, "App Settings must show inline Saved automatically note next to S/M/L selector");
+  assert.match(INDEX_HTML, /data-font-size/, "index.html pre-paint bootstrap must restore data-font-size before render");
+
+  const h = createAppTestHarness();
+  assert.equal(h.document.documentElement.getAttribute("data-font-size"), "medium", "Default font size must be medium");
+  assert.equal(h.document.documentElement.getAttribute("data-ui-size"), "medium", "data-ui-size must mirror data-font-size");
+
+  // Tap Large -> applies immediately, updates Settings badge + autosave note + aria-pressed, and persists to localStorage
+  h.window.setAppUISize("large");
+  assert.equal(h.document.documentElement.getAttribute("data-font-size"), "large");
+  assert.equal(h.document.documentElement.getAttribute("data-ui-size"), "large");
+  assert.equal(h.document.getElementById("ui-size-badge").textContent, "Large");
+  assert.match(h.document.getElementById("ui-size-autosave-note").textContent, /Saved automatically/i);
+  assert.equal(h.document.getElementById("size-btn-large").getAttribute("aria-pressed"), "true");
+  assert.equal(h.document.getElementById("size-btn-medium").getAttribute("aria-pressed"), "false");
+  assert.equal(h.localStorage.getItem("safc_font_size"), "large");
+  assert.equal(h.localStorage.getItem("safc_ui_size"), "large");
+
+  // Tap Small -> applies immediately and auto-saves
+  h.window.setAppUISize("small");
+  assert.equal(h.document.documentElement.getAttribute("data-font-size"), "small");
+  assert.equal(h.document.getElementById("ui-size-badge").textContent, "Small");
+  assert.equal(h.localStorage.getItem("safc_font_size"), "small");
+
+  // Simulate full reload with persisted 'large' preference -> restores immediately on boot
+  const hReloaded = createAppTestHarness({
+    initialLocalStorage: { safc_font_size: "large" }
+  });
+  assert.equal(hReloaded.document.documentElement.getAttribute("data-font-size"), "large", "Persisted large font size must restore on reload");
+  assert.equal(hReloaded.document.documentElement.getAttribute("data-ui-size"), "large");
+  assert.equal(hReloaded.document.getElementById("ui-size-badge").textContent, "Large");
+});
+
 

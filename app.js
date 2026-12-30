@@ -1031,21 +1031,70 @@ function checkIncomingRecipientNotifications(incomingState) {
   });
 }
 
+function getDirectMessageDedupeKey(m) {
+  if (!m) return "";
+  if (m.id !== undefined && m.id !== null && String(m.id).trim() !== "") {
+    return "id:" + String(m.id);
+  }
+  return "sig:" + [m.from || "", m.to || "", m.timestamp || m.time || "", m.text || ""].join("|");
+}
+
+function deduplicateDirectMessages(list) {
+  if (!Array.isArray(list)) return [];
+  var seen = {};
+  var result = [];
+  list.forEach(function(m) {
+    if (!m || !m.text) return;
+    var idKey = (m.id !== undefined && m.id !== null && String(m.id).trim() !== "") ? ("id:" + String(m.id)) : null;
+    var sigKey = "sig:" + [m.from || "", m.to || "", m.timestamp || m.time || "", m.text || ""].join("|");
+    if ((idKey && seen[idKey]) || seen[sigKey]) return;
+    if (idKey) seen[idKey] = true;
+    seen[sigKey] = true;
+    result.push(m);
+  });
+  return result;
+}
+window.deduplicateDirectMessages = deduplicateDirectMessages;
+
+function hasUnseenIncomingDMs(incomingList) {
+  if (!Array.isArray(incomingList) || incomingList.length === 0) return false;
+  var existingKeys = {};
+  (appState.directMessages || []).forEach(function(m) {
+    existingKeys[getDirectMessageDedupeKey(m)] = true;
+    existingKeys["sig:" + [m.from || "", m.to || "", m.timestamp || m.time || "", m.text || ""].join("|")] = true;
+  });
+  return incomingList.some(function(m) {
+    if (!m) return false;
+    var k1 = getDirectMessageDedupeKey(m);
+    var k2 = "sig:" + [m.from || "", m.to || "", m.timestamp || m.time || "", m.text || ""].join("|");
+    return !existingKeys[k1] && !existingKeys[k2];
+  });
+}
+
 function applyIncomingCloudState(stateData, forceApply) {
   if (!stateData || typeof stateData !== "object") return;
   if (window._isUploadingClubCrest) return;
-  // Use strict !== comparison so slight clock differences between phone and PC never drop updates
-  if (!forceApply && stateData._syncTs && stateData._syncTs <= _lastCloudSyncTimestamp) return;
+
+  var incomingHasNewDms = hasUnseenIncomingDMs(stateData.directMessages);
+  // Strict !== check plus unseen-DM guard so slight phone/PC clock skew never drops incoming DMs
+  if (!forceApply && !incomingHasNewDms && stateData._syncTs && stateData._syncTs === _lastCloudSyncTimestamp) return;
+  if (!forceApply && !incomingHasNewDms && stateData._syncTs && stateData._syncTs < _lastCloudSyncTimestamp) return;
 
   _isApplyingCloudState = true;
   if (_lastCloudSyncTimestamp !== 0 && !forceApply) {
     checkIncomingRecipientNotifications(stateData);
   }
-  if (stateData._syncTs) _lastCloudSyncTimestamp = stateData._syncTs;
+  if (stateData._syncTs && stateData._syncTs > _lastCloudSyncTimestamp) {
+    _lastCloudSyncTimestamp = stateData._syncTs;
+  }
 
   SHARED_STATE_KEYS.forEach(function(k) {
     if (stateData[k] !== undefined && stateData[k] !== null) {
-      appState[k] = stateData[k];
+      if (k === "directMessages") {
+        appState.directMessages = deduplicateDirectMessages((appState.directMessages || []).concat(stateData.directMessages || []));
+      } else {
+        appState[k] = stateData[k];
+      }
     }
   });
 
@@ -2554,6 +2603,26 @@ window.syncHeaderProfileButton = function(user) {
   }
 };
 
+window.syncBodyScrollLock = function() {
+  if (typeof document === "undefined" || !document.body) return;
+  var overlayIds = [
+    "admin-drawer",
+    "settings-drawer",
+    "sheet-home-bus-booking",
+    "sheet-away-eoi",
+    "modal-confirm",
+    "modal-ticket-thread",
+    "modal-transcript"
+  ];
+  var anyOpen = overlayIds.some(function(id) {
+    var el = document.getElementById(id);
+    if (!el) return false;
+    if (el.classList && el.classList.contains("hidden")) return false;
+    return el.style && el.style.display && el.style.display !== "none";
+  });
+  document.body.style.overflow = anyOpen ? "hidden" : "";
+};
+
 window.openBottomSheet = function(sheetId) {
   var el = document.getElementById(sheetId);
   if (!el) return;
@@ -2569,11 +2638,13 @@ window.openBottomSheet = function(sheetId) {
     if (typeof renderMemberAwayView === "function") renderMemberAwayView();
   }
   el.style.display = "flex";
+  window.syncBodyScrollLock();
 };
 
 window.closeBottomSheet = function(sheetId) {
   var el = document.getElementById(sheetId);
   if (el) el.style.display = "none";
+  window.syncBodyScrollLock();
 };
 
 window.closeAllBottomSheets = function() {
@@ -2581,12 +2652,15 @@ window.closeAllBottomSheets = function() {
     var el = document.getElementById(id);
     if (el) el.style.display = "none";
   });
+  window.syncBodyScrollLock();
 };
 
 if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
   document.addEventListener("keydown", function(e) {
     if (e && e.key === "Escape") {
       window.closeAllBottomSheets();
+      if (typeof window.closeSettingsDrawer === "function") window.closeSettingsDrawer();
+      if (typeof window.closeAdminDrawer === "function") window.closeAdminDrawer();
     }
   });
 }
@@ -2645,7 +2719,13 @@ window.openProfileView = function() {
 
 window.handleLogout = function() {
   appState.currentUser = null;
+  if (typeof window.stopActiveDMRealtimeSync === "function") {
+    window.stopActiveDMRealtimeSync();
+  }
   window.closeAllBottomSheets();
+  if (typeof window.closeSettingsDrawer === "function") window.closeSettingsDrawer();
+  if (typeof window.closeAdminDrawer === "function") window.closeAdminDrawer();
+  window.syncBodyScrollLock();
   var headerActions = document.getElementById("header-actions");
   if (headerActions) headerActions.style.display = "none";
   var adminBar = document.getElementById("admin-bar");
@@ -2670,6 +2750,11 @@ window.handleLogout = function() {
 };
 
 window.switchTab = function(viewId, btn) {
+  window.closeAllBottomSheets();
+  if (typeof window.closeSettingsDrawer === "function") window.closeSettingsDrawer();
+  if (typeof window.closeAdminDrawer === "function") window.closeAdminDrawer();
+  window.syncBodyScrollLock();
+
   var views = document.querySelectorAll(".tab-view");
   views.forEach(function(v) { v.classList.remove("active"); });
   var target = document.getElementById(viewId);
@@ -2708,6 +2793,9 @@ window.switchTab = function(viewId, btn) {
     updateCommsBadge();
   }
   window.refreshAllViews();
+  if (typeof window.syncActiveDMRealtimeLifecycle === "function") {
+    window.syncActiveDMRealtimeLifecycle();
+  }
 };
 
 window.enforceU18HoldingScreen = function() {
@@ -3135,9 +3223,12 @@ var activeAdminTool = "modules";
 window.openAdminDrawer = function() {
   var drawer = document.getElementById("admin-drawer");
   if (drawer) {
-    drawer.style.display = "block";
+    drawer.style.display = "flex";
     drawer.classList.remove("hidden");
+    var scroller = drawer.querySelector ? drawer.querySelector(".drawer-content") : null;
+    if (scroller) scroller.scrollTop = 0;
   }
+  if (typeof window.syncBodyScrollLock === "function") window.syncBodyScrollLock();
   var sel = document.getElementById("admin-tool-select");
   var currentTool = (sel && sel.value) ? sel.value : "modules";
   window.switchAdminTool(currentTool);
@@ -3149,6 +3240,7 @@ window.closeAdminDrawer = function() {
     drawer.style.display = "none";
     drawer.classList.add("hidden");
   }
+  if (typeof window.syncBodyScrollLock === "function") window.syncBodyScrollLock();
 };
 
 window.switchAdminTool = function(toolId) {
@@ -5980,11 +6072,13 @@ window.openTranscriptModal = function(incId) {
     (lines || "<div class='text-xs text-muted'>No surrounding transcript messages recorded.</div>");
 
   modal.style.display = "flex";
+  window.syncBodyScrollLock();
 };
 
 window.closeTranscriptModal = function() {
   var modal = document.getElementById("modal-transcript");
   if (modal) modal.style.display = "none";
+  window.syncBodyScrollLock();
 };
 
 // --- HOME MATCHDAY HUD ---
@@ -8144,6 +8238,7 @@ window.closeConfirmModal = function() {
   var modal = document.getElementById("modal-confirm");
   if (modal) modal.style.display = "none";
   window._pendingConfirmCallback = null;
+  window.syncBodyScrollLock();
 };
 
 window.executeConfirmModal = function() {
@@ -8197,7 +8292,10 @@ window.switchCommsSubTab = function(subId) {
   if (bDm) bDm.className = (activeMsgPane === "dm") ? "btn btn-gold btn-sm" : "btn btn-outline btn-sm";
 
   if (topGroup === "messages" && activeMsgPane === "dm") {
-    renderDirectMessagesView();
+    renderDirectMessagesView({ forceScrollBottom: true });
+  }
+  if (typeof window.syncActiveDMRealtimeLifecycle === "function") {
+    window.syncActiveDMRealtimeLifecycle();
   }
 };
 
@@ -8210,6 +8308,7 @@ function renderCommsTabs() {
 function renderMatchdayBusChat() {
   var container = document.getElementById("bus-chat-messages");
   if (!container) return;
+  var prevNearBottom = (container.scrollHeight - container.scrollTop - (container.clientHeight || 0)) <= 64;
   container.innerHTML = "";
 
   var activeMatch = (appState.homeMatches && appState.homeMatches.length > 0)
@@ -8231,18 +8330,18 @@ function renderMatchdayBusChat() {
   });
 
   if (currentMatchMsgs.length === 0) {
-    container.innerHTML = "<div style='color:#94a3b8; font-size:11px; text-align:center; padding:20px 0;'>🚌 Chat live for passengers. Auto-expires 24h post-match.</div>";
+    container.innerHTML = "<div class='empty-state-box'>🚌 Chat live for passengers. Auto-expires 24h post-match.</div>";
   } else {
     currentMatchMsgs.forEach(function(msg) {
       var isMe = msg.sender === (appState.currentUser ? appState.currentUser.name : "");
       var bubble = document.createElement("div");
-      bubble.style.cssText = "margin-bottom:8px; display:flex; flex-direction:column; align-items:" + (isMe ? "flex-end" : "flex-start") + ";";
-      bubble.innerHTML = 
-        "<div style='font-size:9px; color:#94a3b8; margin-bottom:2px;'>" + msg.sender + " • " + msg.time + "</div>" +
-        "<div style='background:" + (isMe ? "var(--safc-red)" : "#1e293b") + "; color:#fff; padding:6px 10px; border-radius:10px; font-size:12px; max-width:80%;'>" + msg.text + "</div>";
+      bubble.className = "dm-msg-row " + (isMe ? "is-me" : "is-other");
+      bubble.innerHTML =
+        "<div class='dm-msg-meta'>" + msg.sender + " • " + msg.time + "</div>" +
+        "<div class='dm-msg-bubble'>" + msg.text + "</div>";
       container.appendChild(bubble);
     });
-    container.scrollTop = container.scrollHeight;
+    if (prevNearBottom) container.scrollTop = container.scrollHeight;
   }
 }
 
@@ -8295,8 +8394,163 @@ window.adminPurgeMatchdayChat = async function() {
   updateCommsBadge();
 };
 
-// --- 1-TO-1 DIRECT MESSAGES (ADULT ONLY + PRIVACY ENFORCED) ---
+// --- 1-TO-1 DIRECT MESSAGES (ADULT ONLY + PRIVACY ENFORCED + REAL-TIME LIVE THREAD) ---
 window._activeDMRecipient = null;
+window._dmRealtimeChannel = null;
+window._dmFallbackPollTimer = null;
+window._dmRenderedRecipient = null;
+window._dmRenderedUser = null;
+
+function isDMThreadOpenOnScreen() {
+  if (!appState || !appState.currentUser) return false;
+  var commsView = document.getElementById("view-comms");
+  var dmSubPane = document.getElementById("comms-sub-dm");
+  var messagesPane = document.getElementById("comms-sub-messages");
+  var commsActive = !!(commsView && commsView.classList.contains("active"));
+  var msgsVisible = !messagesPane || messagesPane.style.display !== "none";
+  var dmVisible = !!(dmSubPane && dmSubPane.style.display !== "none");
+  return commsActive && msgsVisible && dmVisible;
+}
+
+window.refreshActiveDMThreadNow = async function() {
+  if (!appState || !appState.currentUser) return false;
+  if (sbClient && navigator.onLine) {
+    try {
+      var res = await sbClient
+        .from("club_state")
+        .select("state_data")
+        .eq("club_id", window.ACTIVE_CLUB_ID)
+        .maybeSingle();
+      if (res && res.data && res.data.state_data) {
+        applyIncomingCloudState(res.data.state_data, false);
+      }
+    } catch (e) {}
+  }
+  renderDirectMessagesView();
+  updateCommsBadge();
+  return true;
+};
+
+window.handleIncomingDirectMessageEvent = function(payload) {
+  if (!payload) return false;
+  var mergedAny = false;
+  var candidate = payload.dmMessage || (payload.from && payload.to && payload.text ? payload : null);
+
+  if (candidate && candidate.text) {
+    if (!Array.isArray(appState.directMessages)) appState.directMessages = [];
+    var beforeLen = appState.directMessages.length;
+    appState.directMessages = deduplicateDirectMessages(appState.directMessages.concat([candidate]));
+    mergedAny = appState.directMessages.length > beforeLen;
+    if (mergedAny) {
+      saveLocalCacheOnly();
+    }
+  }
+
+  if (isDMThreadOpenOnScreen()) {
+    renderDirectMessagesView();
+  }
+  updateCommsBadge();
+
+  // Also pull latest cloud state if payload only carried push metadata (no inline dmMessage)
+  if (!candidate && sbClient && navigator.onLine) {
+    window.refreshActiveDMThreadNow();
+  }
+  return mergedAny;
+};
+
+window.stopActiveDMRealtimeSync = function() {
+  if (window._dmFallbackPollTimer) {
+    clearInterval(window._dmFallbackPollTimer);
+    window._dmFallbackPollTimer = null;
+  }
+  if (window._dmRealtimeChannel && sbClient) {
+    try {
+      if (typeof sbClient.removeChannel === "function") {
+        sbClient.removeChannel(window._dmRealtimeChannel);
+      } else if (typeof window._dmRealtimeChannel.unsubscribe === "function") {
+        window._dmRealtimeChannel.unsubscribe();
+      }
+    } catch (e) {}
+    window._dmRealtimeChannel = null;
+  }
+};
+
+window.startActiveDMRealtimeSync = function() {
+  if (!isDMThreadOpenOnScreen()) {
+    window.stopActiveDMRealtimeSync();
+    return;
+  }
+
+  // 1. Dedicated Supabase Realtime channel while DM thread is open
+  if (sbClient && typeof sbClient.channel === "function" && !window._dmRealtimeChannel) {
+    try {
+      window._dmRealtimeChannel = sbClient
+        .channel("dm-live-thread-" + window.ACTIVE_CLUB_ID)
+        .on("postgres_changes", { event: "*", schema: "public", table: "club_state" }, function(payload) {
+          if (payload && payload.new && payload.new.club_id === window.ACTIVE_CLUB_ID && payload.new.state_data) {
+            applyIncomingCloudState(payload.new.state_data, false);
+            if (isDMThreadOpenOnScreen()) renderDirectMessagesView();
+          }
+        })
+        .subscribe();
+    } catch (e) {
+      window._dmRealtimeChannel = null;
+    }
+  }
+
+  // 2. Lightweight ~4s fallback poll ONLY while DM thread is open AND page is visible
+  var isPageVisible = (typeof document === "undefined" || !document.visibilityState || document.visibilityState === "visible");
+  if (!isPageVisible) {
+    if (window._dmFallbackPollTimer) {
+      clearInterval(window._dmFallbackPollTimer);
+      window._dmFallbackPollTimer = null;
+    }
+    return;
+  }
+
+  if (!window._dmFallbackPollTimer) {
+    window._dmFallbackPollTimer = setInterval(function() {
+      var visibleNow = (typeof document === "undefined" || !document.visibilityState || document.visibilityState === "visible");
+      if (!isDMThreadOpenOnScreen() || !visibleNow) {
+        if (!isDMThreadOpenOnScreen()) window.stopActiveDMRealtimeSync();
+        return;
+      }
+      if (!navigator.onLine) return;
+      window.refreshActiveDMThreadNow();
+    }, 4000);
+  }
+};
+
+window.syncActiveDMRealtimeLifecycle = function() {
+  if (isDMThreadOpenOnScreen()) {
+    window.startActiveDMRealtimeSync();
+  } else {
+    window.stopActiveDMRealtimeSync();
+  }
+};
+
+if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+  document.addEventListener("visibilitychange", function() {
+    if (document.visibilityState === "visible") {
+      if (isDMThreadOpenOnScreen()) {
+        window.startActiveDMRealtimeSync();
+        window.refreshActiveDMThreadNow();
+      }
+    } else if (window._dmFallbackPollTimer) {
+      clearInterval(window._dmFallbackPollTimer);
+      window._dmFallbackPollTimer = null;
+    }
+  });
+}
+
+if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+  window.addEventListener("online", function() {
+    if (isDMThreadOpenOnScreen()) {
+      window.startActiveDMRealtimeSync();
+      window.refreshActiveDMThreadNow();
+    }
+  });
+}
 
 function canCurrentUserDMTarget(curUser, targetUser) {
   if (!curUser || !targetUser) return false;
@@ -8320,7 +8574,8 @@ function canCurrentUserDMTarget(curUser, targetUser) {
   return true;
 }
 
-function renderDirectMessagesView() {
+function renderDirectMessagesView(opts) {
+  var options = opts || {};
   var container = document.getElementById("dm-threads-container");
   if (!container) return;
 
@@ -8328,7 +8583,8 @@ function renderDirectMessagesView() {
   var current = curRecord ? curRecord.name : "Gary Miller";
 
   if (isMemberUnder18(curRecord)) {
-    container.innerHTML = "<div style='color:#ef4444; background:#1e0508; border:1px solid #7f1d1d; padding:12px; border-radius:8px; font-size:12px;'>🛡️ Direct messaging is disabled for accounts under 18 under branch safeguarding rules.</div>";
+    window._dmRenderedRecipient = null;
+    container.innerHTML = "<div class='surcharge-notice' style='border-color:rgba(239,68,68,0.5);'>🛡️ Direct messaging is disabled for accounts under 18 under branch safeguarding rules.</div>";
     return;
   }
 
@@ -8338,12 +8594,15 @@ function renderDirectMessagesView() {
   var tracker = appState.readTracker[current];
   if (!tracker.readDmIds) tracker.readDmIds = [];
 
+  appState.directMessages = deduplicateDirectMessages(appState.directMessages || []);
+
   var eligibleUsers = (appState.users || []).filter(function(u) {
     return u.name !== current && canCurrentUserDMTarget(curRecord, u);
   });
 
   if (eligibleUsers.length === 0) {
-    container.innerHTML = "<div style='color:#94a3b8; font-size:11px; text-align:center; padding:14px;'>No eligible recipients available based on member DM privacy settings.</div>";
+    window._dmRenderedRecipient = null;
+    container.innerHTML = "<div class='empty-state-box'>No eligible recipients available based on member DM privacy settings.</div>";
     return;
   }
 
@@ -8358,10 +8617,7 @@ function renderDirectMessagesView() {
     window._activeDMRecipient = firstUnreadSender ? firstUnreadSender.name : eligibleUsers[0].name;
   }
 
-  // If the Comms view & Private DMs sub-tab are currently visible on screen, mark messages from the active recipient as read
-  var commsView = document.getElementById("view-comms");
-  var dmSubPane = document.getElementById("comms-sub-dm");
-  var isDmVisibleOnScreen = commsView && commsView.classList.contains("active") && dmSubPane && dmSubPane.style.display !== "none";
+  var isDmVisibleOnScreen = isDMThreadOpenOnScreen();
 
   if (isDmVisibleOnScreen && window._activeDMRecipient) {
     var markedAny = false;
@@ -8386,31 +8642,55 @@ function renderDirectMessagesView() {
     return "<option value='" + u.name + "' " + (u.name === window._activeDMRecipient ? "selected" : "") + ">" + u.name + badge + unreadTag + "</option>";
   }).join("");
 
-  var conversation = (appState.directMessages || []).filter(function(m) {
+  var conversation = deduplicateDirectMessages((appState.directMessages || []).filter(function(m) {
     return (m.from === current && m.to === window._activeDMRecipient) || (m.from === window._activeDMRecipient && m.to === current);
-  });
+  }));
 
   var messagesHtml = "";
   if (conversation.length === 0) {
-    messagesHtml = "<div style='color:#94a3b8; font-size:11px; text-align:center; padding:20px 0;'>💬 No private messages with " + window._activeDMRecipient + " yet.</div>";
+    messagesHtml = "<div class='empty-state-box'>💬 No private messages with " + window._activeDMRecipient + " yet.</div>";
   } else {
     conversation.forEach(function(m) {
       var isMe = (m.from === current);
-      messagesHtml += 
-        "<div style='margin-bottom:8px; display:flex; flex-direction:column; align-items:" + (isMe ? "flex-end" : "flex-start") + ";'>" +
-          "<div style='font-size:9px; color:#94a3b8; margin-bottom:2px;'>" + m.from + " • " + m.time + "</div>" +
-          "<div style='background:" + (isMe ? "var(--safc-red)" : "#1e293b") + "; color:#fff; padding:6px 10px; border-radius:10px; font-size:12px; max-width:80%;'>" + m.text + "</div>" +
+      messagesHtml +=
+        "<div class='dm-msg-row " + (isMe ? "is-me" : "is-other") + "' data-dm-id='" + (m.id || "") + "'>" +
+          "<div class='dm-msg-meta'>" + m.from + " • " + (m.time || "") + "</div>" +
+          "<div class='dm-msg-bubble'>" + m.text + "</div>" +
         "</div>";
     });
   }
 
-  container.innerHTML = 
-    "<div style='margin-bottom:8px;'><label class='form-label' style='font-size:9px;'>Conversation With</label><select class='form-select' onchange='window._activeDMRecipient=this.value; renderDirectMessagesView();'>" + optionsHtml + "</select></div>" +
-    "<div id='active-dm-feed' style='background:#0f172a; padding:10px; border-radius:8px; height:160px; overflow-y:auto; margin-bottom:8px; border:1px solid #334155;'>" + messagesHtml + "</div>" +
-    "<div style='display:flex; gap:6px;'><input type='text' id='dm-message-input' class='form-input' placeholder='Type private message...' autocomplete='off' style='font-size:11px;' /><button class='btn btn-red btn-sm' onclick='window.sendDirectMessage()'>Send</button></div>";
+  var existingFeed = document.getElementById("active-dm-feed");
+  var existingInput = document.getElementById("dm-message-input");
+  var existingSelect = document.getElementById("dm-recipient-select");
+  var sameThreadMounted = !!(existingFeed && existingInput && window._dmRenderedRecipient === window._activeDMRecipient && window._dmRenderedUser === current);
 
-  var feedEl = document.getElementById("active-dm-feed");
-  if (feedEl) feedEl.scrollTop = feedEl.scrollHeight;
+  if (sameThreadMounted) {
+    // Preserve draft text, focus, and smart scroll position without yanking scrolled-up readers
+    var distFromBottom = (existingFeed.scrollHeight - existingFeed.scrollTop - (existingFeed.clientHeight || 0));
+    var wasNearBottom = distFromBottom <= 64;
+    if (existingSelect) existingSelect.innerHTML = optionsHtml;
+    existingFeed.innerHTML = messagesHtml;
+    if (options.forceScrollBottom || wasNearBottom) {
+      existingFeed.scrollTop = existingFeed.scrollHeight;
+    }
+  } else {
+    container.innerHTML =
+      "<div style='margin-bottom:10px;'>" +
+        "<div class='flex-between' style='margin-bottom:5px;'>" +
+          "<label class='form-label' for='dm-recipient-select' style='margin:0;'>Conversation With</label>" +
+          "<span class='dm-live-badge'><span class='dm-live-dot'></span>Live</span>" +
+        "</div>" +
+        "<select id='dm-recipient-select' class='form-select' onchange='window._activeDMRecipient=this.value; renderDirectMessagesView({ forceScrollBottom: true });'>" + optionsHtml + "</select>" +
+      "</div>" +
+      "<div id='active-dm-feed' class='dm-feed-box' style='margin-bottom:10px;'>" + messagesHtml + "</div>" +
+      "<div style='display:flex; gap:8px;'><input type='text' id='dm-message-input' class='form-input' placeholder='Type private message...' autocomplete='off' /><button type='button' class='btn btn-red btn-sm' onclick='window.sendDirectMessage()'>Send</button></div>";
+
+    window._dmRenderedRecipient = window._activeDMRecipient;
+    window._dmRenderedUser = current;
+    var feedEl = document.getElementById("active-dm-feed");
+    if (feedEl) feedEl.scrollTop = feedEl.scrollHeight;
+  }
 }
 
 window.sendDirectMessage = async function() {
@@ -8430,25 +8710,29 @@ window.sendDirectMessage = async function() {
     return;
   }
 
-  appState.directMessages.push({
-    id: "dm-" + Date.now(),
+  var newDm = {
+    id: "dm-" + Date.now() + "-" + Math.floor(Math.random() * 1000),
     from: current,
     to: window._activeDMRecipient,
     text: text,
     time: new Date().toTimeString().substring(0, 5),
     timestamp: Date.now()
-  });
+  };
+  appState.directMessages = deduplicateDirectMessages(appState.directMessages.concat([newDm]));
 
   input.value = "";
+  renderDirectMessagesView({ forceScrollBottom: true });
   await window.pushMasterStateToCloud();
   window.sendBackgroundPushNotification({
     channel: "privateDms",
     title: "💬 Message from " + current,
     body: text,
     targetTab: "view-comms",
-    targetMemberName: window._activeDMRecipient
+    targetMemberName: window._activeDMRecipient,
+    sender: current,
+    dmMessage: newDm
   });
-  renderDirectMessagesView();
+  renderDirectMessagesView({ forceScrollBottom: true });
 };
 
 // --- HELPDESK & COMMITTEE MAILBOX ---
@@ -8563,11 +8847,13 @@ window.openMailboxThreadModal = function(ticketId) {
 
   body.innerHTML = html;
   modal.style.display = "flex";
+  window.syncBodyScrollLock();
 };
 
 window.closeMailboxThreadModal = function() {
   var modal = document.getElementById("modal-ticket-thread");
   if (modal) modal.style.display = "none";
+  window.syncBodyScrollLock();
 };
 
 window.submitAdminInternalNote = async function(ticketId) {
@@ -9248,9 +9534,12 @@ window.openSettingsDrawer = function() {
   window.syncSettingsDrawerUI();
   var drawer = document.getElementById("settings-drawer");
   if (drawer) {
-    drawer.style.display = "block";
+    drawer.style.display = "flex";
     drawer.classList.remove("hidden");
+    var scroller = drawer.querySelector ? drawer.querySelector(".drawer-content") : null;
+    if (scroller) scroller.scrollTop = 0;
   }
+  window.syncBodyScrollLock();
   window.loadPushPrefsToUI();
 };
 
@@ -9260,17 +9549,26 @@ window.closeSettingsDrawer = function() {
     drawer.style.display = "none";
     drawer.classList.add("hidden");
   }
+  window.syncBodyScrollLock();
 };
 
-window.setAppUISize = function(sizeKey) {
+window.setAppUISize = function(sizeKey, opts) {
   var valid = ["small", "medium", "large"];
   var chosen = valid.indexOf(sizeKey) !== -1 ? sizeKey : "medium";
 
+  document.documentElement.setAttribute("data-font-size", chosen);
   document.documentElement.setAttribute("data-ui-size", chosen);
 
   var label = chosen.charAt(0).toUpperCase() + chosen.slice(1);
   var badge = document.getElementById("ui-size-badge");
   if (badge) badge.textContent = label;
+
+  var autosaveNote = document.getElementById("ui-size-autosave-note");
+  if (autosaveNote) {
+    autosaveNote.textContent = (opts && opts.isInit)
+      ? "✓ Saved automatically"
+      : ("✓ Saved automatically (" + label + ")");
+  }
 
   var summaryPill = document.getElementById("settings-summary-pill");
   if (summaryPill) {
@@ -9282,13 +9580,26 @@ window.setAppUISize = function(sizeKey) {
   valid.forEach(function(key) {
     var btn = document.getElementById("size-btn-" + key);
     if (btn) {
-      if (key === chosen) btn.classList.add("active");
+      var isSelected = (key === chosen);
+      if (isSelected) btn.classList.add("active");
       else btn.classList.remove("active");
+      btn.setAttribute("aria-pressed", isSelected ? "true" : "false");
     }
   });
 
   try {
+    localStorage.setItem("safc_font_size", chosen);
     localStorage.setItem("safc_ui_size", chosen);
+  } catch (e) {}
+
+  try {
+    if (typeof window.getExtendedSettings === "function" && typeof window.saveExtendedSettingsObject === "function") {
+      var cfg = window.getExtendedSettings();
+      if (cfg && cfg.fontSize !== chosen) {
+        cfg.fontSize = chosen;
+        window.saveExtendedSettingsObject(cfg);
+      }
+    }
   } catch (e) {}
 };
 
@@ -9311,10 +9622,10 @@ window.showInAppNotificationToast = function(title, body, targetTab) {
 
   toast.innerHTML =
     "<div style='flex:1;'>" +
-      "<div style='font-size:11px; font-weight:800; color:var(--safc-gold); text-transform:uppercase; letter-spacing:0.5px;'>🔔 " + title + "</div>" +
-      "<div style='font-size:12px; color:#f8fafc; margin-top:3px; line-height:1.35;'>" + body + "</div>" +
+      "<div style='font-size:0.75rem; font-weight:800; color:var(--safc-gold); text-transform:uppercase; letter-spacing:0.5px;'>🔔 " + title + "</div>" +
+      "<div style='font-size:0.875rem; color:#f8fafc; margin-top:3px; line-height:1.4;'>" + body + "</div>" +
     "</div>" +
-    "<button type='button' style='background:transparent; border:none; color:#94a3b8; font-size:14px; font-weight:800; cursor:pointer; padding:0 4px;' onclick='event.stopPropagation(); this.parentElement.remove();'>✕</button>";
+    "<button type='button' style='background:transparent; border:none; color:#94a3b8; font-size:0.95rem; font-weight:800; cursor:pointer; padding:0 4px;' onclick='event.stopPropagation(); this.parentElement.remove();'>✕</button>";
 
   toast.onclick = function() {
     toast.remove();
@@ -9377,13 +9688,29 @@ window.dispatchClubNotification = function(channelKey, title, body, targetTab) {
   }
 };
 
-// Listen for notification clicks routed from sw.js
+// Listen for notification clicks & live push events routed from sw.js
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.addEventListener("message", function(event) {
-    if (event.data && event.data.type === "OPEN_TAB_FROM_NOTIFICATION" && event.data.targetTab) {
+    if (!event || !event.data) return;
+    if (event.data.type === "OPEN_TAB_FROM_NOTIFICATION" && event.data.targetTab) {
       window.closeSettingsDrawer();
       window.closeAdminDrawer();
       window.switchTab(event.data.targetTab);
+      if (event.data.targetTab === "view-comms" && typeof window.refreshActiveDMThreadNow === "function") {
+        window.refreshActiveDMThreadNow({ forceCloudPull: true });
+      }
+      return;
+    }
+    if (event.data.type === "PUSH_RECEIVED" || event.data.type === "DM_PUSH_RECEIVED") {
+      var isDmPush =
+        event.data.channel === "privateDms" ||
+        event.data.targetTab === "view-comms" ||
+        /Message from/i.test(String(event.data.title || ""));
+      if (isDmPush && typeof window.handleIncomingDirectMessageEvent === "function") {
+        window.handleIncomingDirectMessageEvent(event.data);
+      } else if (typeof window.pullMasterStateFromCloud === "function") {
+        window.pullMasterStateFromCloud();
+      }
     }
   });
 }
@@ -9803,9 +10130,9 @@ window.forceRefreshAppCache = async function() {
 (function initAppSettingsOnBoot() {
   var savedSize = "medium";
   try {
-    savedSize = localStorage.getItem("safc_ui_size") || "medium";
+    savedSize = localStorage.getItem("safc_font_size") || localStorage.getItem("safc_ui_size") || "medium";
   } catch (e) {}
-  window.setAppUISize(savedSize);
+  window.setAppUISize(savedSize, { isInit: true });
   window.syncSettingsDrawerUI();
 })();
 

@@ -1,5 +1,5 @@
 // Increment this version number whenever you push major layout changes
-const CACHE_VERSION = 'coxhoe-safc-v28';
+const CACHE_VERSION = 'coxhoe-safc-v29';
 const STATIC_ASSETS = [
   './',
   './index.html',
@@ -56,7 +56,8 @@ self.addEventListener('push', (event) => {
   let payload = {
     title: 'Coxhoe Branch SAFC',
     body: 'New matchday update available.',
-    targetTab: 'view-hud'
+    targetTab: 'view-hud',
+    channel: null
   };
 
   if (event.data) {
@@ -72,11 +73,34 @@ self.addEventListener('push', (event) => {
     icon: './icon-192.png',
     badge: './icon-192.png',
     vibrate: [150, 75, 150],
-    data: { targetTab: payload.targetTab || 'view-hud' }
+    data: {
+      targetTab: payload.targetTab || 'view-hud',
+      channel: payload.channel || null
+    }
   };
 
+  const notifyClients = self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
+    clientList.forEach((client) => {
+      try {
+        client.postMessage({
+          type: 'PUSH_RECEIVED',
+          channel: payload.channel || null,
+          title: payload.title,
+          body: payload.body,
+          targetTab: payload.targetTab || 'view-hud',
+          sender: payload.sender || null,
+          dmMessage: payload.dmMessage || null,
+          timestamp: Date.now()
+        });
+      } catch (e) {}
+    });
+  }).catch(() => {});
+
   event.waitUntil(
-    self.registration.showNotification(payload.title, options)
+    Promise.all([
+      self.registration.showNotification(payload.title, options),
+      notifyClients
+    ])
   );
 });
 
