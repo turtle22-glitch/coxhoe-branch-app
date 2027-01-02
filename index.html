@@ -244,7 +244,7 @@
     <!-- Urgent Broadcast Banner -->
     <div id="hud-urgent-banner" class="urgent-banner" style="display:none;"></div>
 
-    <!-- Urgent Action Box (if dues lapsed, child unapproved, or away allocated) -->
+    <!-- Urgent Action Box (Rendered ONLY for unpaid Home Bus seats >£0, unpaid Allocated Away Tickets, or unpaid current-season membership) -->
     <div id="hud-actions-box" class="card action-alert-card" style="display:none;">
       <strong class="section-eyebrow">⚡ Action Required</strong>
       <div id="hud-actions-list" class="text-xs" style="line-height:1.5;"></div>
@@ -260,6 +260,7 @@
       <h2 id="hud-next-match-title" class="hero-match-title">Sunderland vs Hull City</h2>
       <p id="hud-next-match-venue" class="hero-match-meta">Stadium of Light • Premier League</p>
       <div id="hud-next-match-date" class="hero-match-date tabular-nums">Sat 2 Jan • 15:00</div>
+      <div id="hud-pickup-line" class="hero-pickup-line tabular-nums">🚌 Pickup: Cassop Dene View • 12:15</div>
 
       <!-- Seat Availability Progress Bar -->
       <div id="hud-bus-seats-wrap" class="surface-inset hero-progress-wrap">
@@ -272,20 +273,15 @@
         </div>
       </div>
 
-      <!-- Live Bus Departure Countdown & Kickoff Weather -->
-      <div class="hero-info-grid">
-        <div id="hud-countdown-box" class="surface-inset hero-info-tile">
-          <div class="info-tile-label">Departure</div>
-          <div id="hud-countdown-text" class="info-tile-value tabular-nums">Calculating...</div>
-          <div id="hud-countdown-stop" class="info-tile-sub">Coxhoe Londis Shop</div>
-        </div>
-        <div id="hud-weather-box" class="surface-inset hero-info-tile">
+      <!-- Kickoff Match Weather (Full-Width Compact Tile) -->
+      <div id="hud-weather-box" class="surface-inset hero-weather-tile">
+        <div class="hero-weather-left">
           <div class="info-tile-label">Match Weather</div>
-          <div class="info-tile-value" style="display:flex; align-items:center; gap:4px;">
-            <span id="hud-weather-icon">🌤️</span>
-            <span id="hud-weather-rain" class="tabular-nums" style="font-size:12px; color:var(--strip-accent-ink);">10% Rain</span>
-          </div>
           <div id="hud-weather-summary" class="info-tile-sub">Stadium of Light</div>
+        </div>
+        <div class="hero-weather-right">
+          <span id="hud-weather-icon" class="hero-weather-icon" aria-hidden="true">🌤️</span>
+          <span id="hud-weather-rain" class="hero-weather-rain tabular-nums">10% Rain</span>
         </div>
       </div>
 
@@ -316,30 +312,6 @@
           <span>£2.00 per team</span>
           <span style="color:var(--green); font-weight:700;">£40 Winner</span>
         </div>
-      </div>
-    </div>
-
-    <!-- Compact Member & Wallet Strip -->
-    <div class="card member-strip-card">
-      <div class="flex-between" style="gap:10px;">
-        <div style="display:flex; align-items:center; gap:10px; min-width:0; cursor:pointer;" onclick="window.openProfileView()">
-          <img id="hud-user-avatar" src="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='42' height='42' viewBox='0 0 24 24' fill='%2394a3b8'><path d='M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z'/></svg>" class="member-strip-avatar" alt="Avatar" />
-          <div style="min-width:0;">
-            <strong id="hud-member-name" class="member-strip-name">Gary Miller</strong>
-            <div id="hud-member-no" class="member-strip-no tabular-nums">Member #COX-084</div>
-          </div>
-        </div>
-        <span id="hud-subs-badge" class="status-pill status-pill-success" style="white-space:nowrap;">PAID MEMBER</span>
-      </div>
-
-      <div id="hud-identity-action-row" class="wallet-strip-row">
-        <div id="hud-wallet-balance-block">
-          <div class="info-tile-label">Branch Wallet</div>
-          <div id="hud-wallet-balance" class="wallet-amount tabular-nums">£35.00</div>
-        </div>
-        <button id="hud-topup-btn" type="button" class="btn btn-gold btn-sm" onclick="window.handleWalletTopUp()">
-          + Top Up
-        </button>
       </div>
     </div>
 
@@ -1111,7 +1083,36 @@
           <button class="btn btn-outline btn-sm" style="font-size:10px;" onclick="window.exportMasterAuditCSV()">📥 Export Master CSV</button>
         </div>
         <div class="treasury-grid mt-2" id="admin-treasury-stats"></div>
-        
+
+        <!-- Structured Bank / Cash Wallet Credit Allocation (Unique Member ID Dropdown) -->
+        <div id="admin-manual-credit-card" class="admin-card admin-credit-card mt-2">
+          <div class="flex-between" style="margin-bottom:6px;">
+            <strong>💳 Allocate Bank / Cash Wallet Credit</strong>
+            <span class="status-pill status-pill-gold">Member ID Match</span>
+          </div>
+          <p class="text-xs text-muted" style="margin-bottom:10px;">Select an existing member from the directory to credit cash or bank transfer funds directly to their branch wallet.</p>
+
+          <div class="form-group">
+            <label class="form-label" for="admin-credit-member-select">Select Member *</label>
+            <select id="admin-credit-member-select" class="form-select admin-credit-select" aria-label="Select member to credit">
+              <option value="" disabled selected>Select a member...</option>
+            </select>
+          </div>
+
+          <div class="form-grid-2">
+            <div class="form-group">
+              <label class="form-label" for="admin-credit-amount">Credit Amount (£) *</label>
+              <input type="number" id="admin-credit-amount" class="form-input tabular-nums" min="0.01" step="0.01" inputmode="decimal" placeholder="e.g. 20.00" autocomplete="off" />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="admin-credit-note">Reference / Method</label>
+              <input type="text" id="admin-credit-note" class="form-input" placeholder="e.g. Bank Transfer / Cash" autocomplete="off" />
+            </div>
+          </div>
+
+          <button type="button" id="admin-credit-submit-btn" class="btn btn-gold btn-block" onclick="window.adminManualWalletCredit()">+ Credit Member Wallet</button>
+        </div>
+
         <div class="admin-card mt-2">
           <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-bottom:6px;">
             <div>
@@ -1512,7 +1513,7 @@
     <!-- 7. App Diagnostics & Cache Reset -->
     <div class="card">
       <div class="flex-between" style="margin-bottom:6px;">
-        <span class="text-xs text-muted">PWA Build: <strong>v29 (Scroll, Live DMs &amp; Readable Text)</strong></span>
+        <span class="text-xs text-muted">PWA Build: <strong>v30 (Header Profile, Unpaid Actions &amp; Credit Dropdown)</strong></span>
         <span id="sw-cache-status" class="badge-gold">Service Worker Active</span>
       </div>
       <button type="button" class="btn btn-outline btn-sm" style="width:100%;" onclick="window.forceRefreshAppCache()">
