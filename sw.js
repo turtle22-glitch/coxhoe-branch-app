@@ -1,5 +1,5 @@
 // Increment this version number whenever you push major layout changes
-const CACHE_VERSION = 'coxhoe-safc-v29';
+const CACHE_VERSION = 'coxhoe-safc-v30';
 const STATIC_ASSETS = [
   './',
   './index.html',

@@ -638,11 +638,11 @@ function createAppTestHarness(options = {}) {
 // =========================================================================
 // TEST 1: APP LOAD, ZERO UNCAUGHT JS ERRORS, SW CACHE BUMP & AGENTS.MD
 // =========================================================================
-test("1. App loads with zero uncaught JS errors, sw.js is v29, and AGENTS.md contains all non-negotiable rules", () => {
+test("1. App loads with zero uncaught JS errors, sw.js is v30, and AGENTS.md contains all non-negotiable rules", () => {
   const h = createAppTestHarness();
   assert.equal(h.uncaughtErrors.length, 0, "Expected zero uncaught JS errors on app load: " + (h.uncaughtErrors[0] && h.uncaughtErrors[0].stack));
   assert.ok(h.getState(), "appState should be initialized");
-  assert.match(SW_JS, /CACHE_VERSION\s*=\s*['"]coxhoe-safc-v29['"]/, "sw.js must be bumped to coxhoe-safc-v29");
+  assert.match(SW_JS, /CACHE_VERSION\s*=\s*['"]coxhoe-safc-v30['"]/, "sw.js must be bumped to coxhoe-safc-v30");
   assert.match(AGENTS_MD, /SAFC-/, "AGENTS.md must document U18 invite codes");
   assert.match(AGENTS_MD, /manualBusOverride|Manual Admin Bus Reassignment/i, "AGENTS.md must document manual bus reassignment");
   assert.match(AGENTS_MD, /Capacity Enforcement/i, "AGENTS.md must document manual move capacity enforcement");
@@ -654,6 +654,8 @@ test("1. App loads with zero uncaught JS errors, sw.js is v29, and AGENTS.md con
   assert.match(AGENTS_MD, /Vertical Scrolling & Bottom-Nav Clearance/i, "AGENTS.md must document scrollability and bottom-nav clearance");
   assert.match(AGENTS_MD, /Real-Time Open Private DMs/i, "AGENTS.md must document live real-time open Private DMs");
   assert.match(AGENTS_MD, /Live Auto-Saving S \/ M \/ L Text Scaling/i, "AGENTS.md must document live auto-saving S/M/L scaling");
+  assert.match(AGENTS_MD, /Home Dashboard Hygiene/i, "AGENTS.md must document Home countdown removal & unpaid-only Action Required");
+  assert.match(AGENTS_MD, /Admin Bank\/Cash Wallet Credit Allocation/i, "AGENTS.md must document unique-ID Admin credit dropdown");
   assert.match(AGENTS_MD, /npm test/, "AGENTS.md must enforce mandatory npm test");
 });
 
@@ -912,7 +914,7 @@ test("5. Smart Home Bus Allocator: village lock, Coxhoe preference/overflow, 24h
         busId: 1, title: "Bus 1", subtitle: "All Villages & Coxhoe",
         capacity: 5, adminReservedSeats: 1, reservedSeatsFree: true,
         isFreeBus: false, adultFare: 12, juniorFare: 8, coxhoeOnly: false,
-        stops: [{ name: "Cassop Dene VIew", time: "10:30" }, { name: "Coxhoe Londis Shop", time: "10:45" }]
+        stops: [{ name: "Cassop Dene View", time: "10:30" }, { name: "Coxhoe Londis Shop", time: "10:45" }]
       },
       {
         busId: 2, title: "Bus 2", subtitle: "Coxhoe Express",
@@ -926,7 +928,7 @@ test("5. Smart Home Bus Allocator: village lock, Coxhoe preference/overflow, 24h
   state.selectedHomeMatchId = match.id;
   state.bookings = [
     // Village passenger from Cassop (even if they had busPreference "2", MUST be forced to Bus 1!)
-    { id: 201, matchId: match.id, busId: 2, busPreference: "2", name: "Cassop Member", bookedBy: "Cassop Member", stop: "Cassop Dene VIew", adults: 1, juniors: 0, total: 12, isAdminReserved: false, manualBusOverride: false },
+    { id: 201, matchId: match.id, busId: 2, busPreference: "2", name: "Cassop Member", bookedBy: "Cassop Member", stop: "Cassop Dene View", adults: 1, juniors: 0, total: 12, isAdminReserved: false, manualBusOverride: false },
     // Linked family (Parent Gary + U18 Child Phoebe) from Coxhoe preferring Bus 1
     { id: 202, matchId: match.id, busId: 2, busPreference: "1", name: "Gary Miller", bookedBy: "Gary Miller", stop: "Coxhoe Londis Shop", adults: 1, juniors: 0, total: 12, isAdminReserved: false, manualBusOverride: false },
     { id: 203, matchId: match.id, busId: 2, busPreference: "1", name: "Phoebe Miller", bookedBy: "Gary Miller", stop: "Coxhoe Londis Shop", adults: 0, juniors: 1, total: 8, isAdminReserved: false, manualBusOverride: false },
@@ -969,22 +971,22 @@ test("5. Smart Home Bus Allocator: village lock, Coxhoe preference/overflow, 24h
     kickoffIso: new Date(Date.now() + 96 * 60 * 60 * 1000).toISOString(),
     bookingStatus: "open",
     buses: [
-      { busId: 1, title: "Bus 1", capacity: 2, adminReservedSeats: 0, isFreeBus: false, adultFare: 12, juniorFare: 8, stops: [{ name: "Cassop Dene VIew", time: "12:00" }, { name: "Coxhoe Londis Shop", time: "12:15" }] },
+      { busId: 1, title: "Bus 1", capacity: 2, adminReservedSeats: 0, isFreeBus: false, adultFare: 12, juniorFare: 8, stops: [{ name: "Cassop Dene View", time: "12:00" }, { name: "Coxhoe Londis Shop", time: "12:15" }] },
       { busId: 2, title: "Bus 2", capacity: 2, adminReservedSeats: 0, isFreeBus: false, adultFare: 12, juniorFare: 8, coxhoeOnly: true, stops: [{ name: "Coxhoe Londis Shop", time: "12:15" }] }
     ]
   };
   state.homeMatches.push(capMatch);
   state.selectedHomeMatchId = capMatch.id;
   state.bookings.push(
-    { id: 301, matchId: capMatch.id, busId: 1, name: "Villager 1", stop: "Cassop Dene VIew", adults: 1, juniors: 0, total: 12 },
-    { id: 302, matchId: capMatch.id, busId: 1, name: "Villager 2", stop: "Cassop Dene VIew", adults: 1, juniors: 0, total: 12 }
+    { id: 301, matchId: capMatch.id, busId: 1, name: "Villager 1", stop: "Cassop Dene View", adults: 1, juniors: 0, total: 12 },
+    { id: 302, matchId: capMatch.id, busId: 1, name: "Villager 2", stop: "Cassop Dene View", adults: 1, juniors: 0, total: 12 }
   );
 
   h.window.setUserSession(gary.name, "member");
   h.window.pullLatestCloudStateNow = async () => {};
   h.window.verifyWalletSpendAuthorization = () => true;
   vm.runInContext("renderBusBookingView();", h.ctx);
-  h.document.getElementById("booking-stop").value = "Cassop Dene VIew";
+  h.document.getElementById("booking-stop").value = "Cassop Dene View";
   h.alerts.length = 0;
   await h.window.openBookingModal();
   assert.ok(h.alerts.some((a) => /Bus 1 village seats are full/i.test(a)), "Non-Coxhoe village booking must be blocked when Bus 1 public seats are full");
@@ -1640,7 +1642,7 @@ test("14. v29 Scrollability: Admin & Settings drawers open with display:flex, cl
   assert.match(STYLES_CSS, /#admin-drawer:not\(\.hidden\),\s*#settings-drawer:not\(\.hidden\)\s*\{[^}]*display:\s*flex\s*!important/s, "Visible Admin and Settings drawers must stay display:flex");
   assert.match(STYLES_CSS, /#admin-drawer\s*>\s*\.drawer-content,\s*#settings-drawer\s*>\s*\.drawer-content\s*\{[^}]*min-height:\s*0;[^}]*overflow-y:\s*auto;[^}]*-webkit-overflow-scrolling:\s*touch;[^}]*overscroll-behavior:\s*contain;/s, "Drawer scroll containers must have min-height:0, overflow-y:auto, touch scrolling, and overscroll-behavior:contain");
   assert.match(STYLES_CSS, /#admin-drawer\s*>\s*\.drawer-content,\s*#settings-drawer\s*>\s*\.drawer-content\s*\{[^}]*padding:[^;]*calc\(112px \+ env\(safe-area-inset-bottom/s, "Drawer scroll containers must clear the fixed bottom nav bar");
-  assert.match(STYLES_CSS, /\.tab-view\s*\{[^}]*padding:[^;]*calc\(104px \+ env\(safe-area-inset-bottom/s, "Full-page views must clear the fixed bottom nav bar");
+  assert.match(STYLES_CSS, /\.tab-view\s*\{[^}]*padding:[^;]*calc\(1(?:04|12|16|20)px \+ env\(safe-area-inset-bottom/s, "Full-page views must clear the fixed bottom nav bar");
   assert.match(STYLES_CSS, /\.modal-sheet,\s*\.bottom-sheet\s*\{[^}]*min-height:\s*0;[^}]*overflow-y:\s*auto;[^}]*overscroll-behavior:\s*contain;/s, "Bottom sheets and modals must scroll vertically with overscroll-behavior:contain");
 
   // Log in as Admin and open Admin drawer -> must set display:'flex' (NEVER 'block') and lock body scroll
@@ -1786,5 +1788,215 @@ test("16. v29 Typography & Scaling: Small/Medium/Large scales html[data-font-siz
   assert.equal(hReloaded.document.documentElement.getAttribute("data-ui-size"), "large");
   assert.equal(hReloaded.document.getElementById("ui-size-badge").textContent, "Large");
 });
+
+// =========================================================================
+// TEST 17: v30 HEADER PROFILE BUTTON, HOME CLEAN-UP, NO COUNTDOWN & TYPO FIX
+// =========================================================================
+test("17. v30 Header & Home Hygiene: Comms + Profile avatar buttons stay visible across all tabs, Profile opens cleanly, bottom member strip & countdown box removed, Cassop Dene View fixed", () => {
+  // Repo typo check: zero occurrences of 'Cassop Dene VIew' in app.js or index.html
+  assert.doesNotMatch(APP_JS, /Cassop Dene VIew/, "Cassop Dene VIew typo must be fixed in app.js");
+  assert.doesNotMatch(INDEX_HTML, /Cassop Dene VIew/, "Cassop Dene VIew typo must not appear in index.html");
+
+  // Countdown box & duplicate Home bottom member strip must be absent from index.html
+  assert.doesNotMatch(INDEX_HTML, /id="hud-countdown-box"|id="hud-countdown-text"|id="hud-countdown-stop"/, "Home bus departure countdown box must be removed");
+  assert.doesNotMatch(INDEX_HTML, /class="card member-strip-card"|id="hud-member-name"|id="hud-subs-badge"/, "Duplicate Profile/Membership strip card must be removed from bottom of Home");
+  assert.match(INDEX_HTML, /id="hud-weather-box"/, "Match Weather tile must remain in Next Home Bus card");
+  assert.match(INDEX_HTML, /id="hud-pickup-line"/, "Concise pickup line must exist in Next Home Bus card");
+
+  const h = createAppTestHarness();
+  const state = h.getState();
+  const admin = state.users.find((u) => u.role === "admin");
+
+  // Even if duesAndPass module flag is toggled false, top-right Profile button MUST stay visible
+  state.modules.duesAndPass = false;
+  h.window.setUserSession(admin.name, "admin");
+
+  const hdrComms = h.document.getElementById("header-comms-btn");
+  const hdrProfile = h.document.getElementById("header-profile-btn");
+  const hdrActions = h.document.getElementById("header-actions");
+  assert.ok(hdrComms && hdrProfile && hdrActions, "Header Comms & Profile buttons must exist");
+  assert.equal(hdrActions.style.display, "flex");
+  assert.equal(hdrComms.style.display, "inline-flex", "Comms button must stay visible");
+  assert.equal(hdrProfile.style.display, "inline-flex", "Profile button must stay visible even when duesAndPass module is false");
+  assert.equal(h.document.getElementById("header-profile-initials").textContent, "GS", "Profile button must show member initials fallback");
+
+  // Zero ticking 1000ms countdown setInterval loops created on Home render
+  assert.equal([...h.activeIntervals.values()].some((t) => t.ms === 1000), false, "No 1000ms bus countdown interval may be running");
+  assert.equal(h.document.getElementById("hud-countdown-box"), null, "#hud-countdown-box must not exist");
+  assert.match(h.document.getElementById("hud-pickup-line").textContent, /Pickup: Cassop Dene View • 12:15/, "Concise pickup line must render with fixed Cassop Dene View spelling");
+
+  // Tapping Profile from Travel, Cards, and open Admin drawer must open #view-profile cleanly
+  h.window.openTravelView("home");
+  assert.equal(hdrProfile.style.display, "inline-flex", "Profile button stays visible on Travel tab");
+  h.window.openProfileView();
+  assert.equal(h.document.getElementById("view-profile").classList.contains("active"), true, "Profile opens from Travel tab");
+
+  h.window.switchTab("view-fundraising", h.document.getElementById("nav-fundraiser"));
+  assert.equal(hdrProfile.style.display, "inline-flex", "Profile button stays visible on Cards tab");
+  h.window.openProfileView();
+  assert.equal(h.document.getElementById("view-profile").classList.contains("active"), true, "Profile opens from Cards tab");
+
+  h.window.openAdminDrawer();
+  assert.equal(h.document.getElementById("admin-drawer").style.display, "flex");
+  h.window.openProfileView();
+  assert.equal(h.document.getElementById("admin-drawer").style.display, "none", "Opening Profile from Admin closes Admin drawer");
+  assert.equal(h.document.getElementById("view-profile").classList.contains("active"), true, "Profile opens from Admin tab");
+});
+
+// =========================================================================
+// TEST 18: v30 HOME "ACTION REQUIRED" RESTRICTED TO UNPAID ITEMS ONLY
+// =========================================================================
+test("18. v30 Action Required Banner: hidden when membership, buses & allocated away tickets are paid/free, and shows/clears for each of the 3 unpaid cases", () => {
+  const h = createAppTestHarness();
+  const state = h.getState();
+
+  const gary = state.users.find((u) => u.name === "Gary Miller");
+  gary.membershipStatus = "active";
+
+  const matchPaid = {
+    id: "H-ACT-1",
+    opponent: "Middlesbrough",
+    competition: "FA Cup",
+    date: "2027-01-09",
+    time: "12:15",
+    kickoffIso: new Date(Date.now() + 72 * 60 * 60 * 1000).toISOString(),
+    bookingStatus: "open",
+    buses: [{ busId: 1, title: "Bus 1", capacity: 53, adminReservedSeats: 0, isFreeBus: false, adultFare: 12, juniorFare: 8, stops: [{ name: "Cassop Dene View", time: "10:15" }] }]
+  };
+  const awayFix = {
+    id: "A-ACT-1",
+    opponent: "Chelsea",
+    competition: "Premier League",
+    date: "2027-01-16",
+    time: "15:00",
+    kickoffIso: new Date(Date.now() + 120 * 60 * 60 * 1000).toISOString(),
+    allocation: 20,
+    packagePrice: 45,
+    status: "Open"
+  };
+  state.homeMatches = [matchPaid];
+  state.awayFixtures = [awayFix];
+
+  // Baseline: Active paid membership + paid bus + £0 free bus (even with paid:false) + PAID allocated away ticket -> Action Required MUST BE HIDDEN!
+  state.bookings = [
+    { id: 901, matchId: matchPaid.id, busId: 1, name: "Gary Miller", bookedBy: "Gary Miller", stop: "Cassop Dene View", adults: 1, juniors: 0, total: 12, paid: true },
+    { id: 902, matchId: matchPaid.id, busId: 1, name: "Gary Miller", bookedBy: "Gary Miller", stop: "Cassop Dene View", adults: 1, juniors: 0, total: 0, paid: false, isFreeBusBooking: true }
+  ];
+  state.awayRegistrations = [
+    { id: "eoi-paid-1", fixtureId: awayFix.id, memberName: "Gary Miller", submittedBy: "Gary Miller", allocated: true, paid: true, individualized: true }
+  ];
+
+  h.window.setUserSession(gary.name, "member");
+  const box = h.document.getElementById("hud-actions-box");
+  const list = h.document.getElementById("hud-actions-list");
+  assert.equal(box.style.display, "none", "ACTION REQUIRED must be hidden when membership, paid/free bus bookings, and allocated away tickets are all settled");
+  assert.equal(list.innerHTML, "");
+
+  // Case 1: Unpaid Home Bus seat (> £0) -> shows Action Required, View jumps to Travel -> Home Bus, clears when marked paid
+  state.bookings[0].paid = false;
+  h.window.renderHUDView();
+  assert.equal(box.style.display, "block", "ACTION REQUIRED must show for unpaid Home Bus seat (> £0)");
+  assert.match(list.innerHTML, /Home Bus Payment Due/i);
+  assert.match(list.innerHTML, /openHomeBusMatchFromAction/);
+  h.window.openHomeBusMatchFromAction(matchPaid.id);
+  assert.equal(h.document.getElementById("view-travel").classList.contains("active"), true);
+  assert.equal(h.document.getElementById("travel-pane-home").style.display, "block");
+  state.bookings[0].paid = true;
+  h.window.renderHUDView();
+  assert.equal(box.style.display, "none", "ACTION REQUIRED must clear immediately once Home Bus seat is marked paid");
+
+  // Case 2: Unpaid Allocated Away Ticket -> shows Action Required, View jumps to Travel -> Away EOI, clears when marked paid
+  state.awayRegistrations[0].paid = false;
+  h.window.renderHUDView();
+  assert.equal(box.style.display, "block", "ACTION REQUIRED must show for unpaid allocated Away Ticket");
+  assert.match(list.innerHTML, /Away Ticket Payment Due/i);
+  assert.match(list.innerHTML, /openAwayFixtureFromAction/);
+  h.window.openAwayFixtureFromAction(awayFix.id);
+  assert.equal(h.document.getElementById("view-travel").classList.contains("active"), true);
+  assert.equal(h.document.getElementById("travel-pane-away").style.display, "block");
+  state.awayRegistrations[0].paid = true;
+  h.window.renderHUDView();
+  assert.equal(box.style.display, "none", "ACTION REQUIRED must clear immediately once Away Ticket is marked paid");
+
+  // Case 3: Unpaid Current-Season Annual Membership -> shows Action Required, View jumps to Profile, clears when active
+  gary.membershipStatus = "lapsed";
+  h.window.renderHUDView();
+  assert.equal(box.style.display, "block", "ACTION REQUIRED must show for unpaid current-season membership");
+  assert.match(list.innerHTML, /Annual Membership Unpaid/i);
+  assert.match(list.innerHTML, /window\.openProfileView\(\)/);
+  gary.membershipStatus = "active";
+  h.window.renderHUDView();
+  assert.equal(box.style.display, "none", "ACTION REQUIRED must clear immediately once membership is marked active/paid");
+});
+
+// =========================================================================
+// TEST 19: v30 ADMIN BANK/CASH CREDIT UNIQUE-ID MEMBER DROPDOWN
+// =========================================================================
+test("19. v30 Admin Bank/Cash Credit: uses alphabetical unique-ID dropdown, blocks empty selection, and disambiguates members sharing identical names", async () => {
+  const h = createAppTestHarness();
+  const state = h.getState();
+
+  // Seed two members with the EXACT same full name but distinct unique IDs and nicknames
+  state.users.push(
+    { id: "mem-dup-1", name: "John Smith", nickname: "Smudge", memberNo: "COX-201", email: "john1@coxhoe.test", role: "member", category: "Adult", dob: "1980-01-01", balance: 10.00, membershipStatus: "active", safeguardingStatus: "approved" },
+    { id: "mem-dup-2", name: "John Smith", nickname: "Big John", memberNo: "COX-202", email: "john2@coxhoe.test", role: "member", category: "Adult", dob: "1982-02-02", balance: 5.00, membershipStatus: "active", safeguardingStatus: "approved" }
+  );
+
+  const admin = state.users.find((u) => u.role === "admin");
+  h.window.setUserSession(admin.name, "admin");
+  h.window.openAdminDrawer();
+  h.window.switchAdminTool("treasury");
+
+  const sel = h.document.getElementById("admin-credit-member-select");
+  const amtInput = h.document.getElementById("admin-credit-amount");
+  const noteInput = h.document.getElementById("admin-credit-note");
+  assert.ok(sel && amtInput && noteInput, "Admin credit dropdown & inputs must exist in DOM");
+
+  // Placeholder is disabled with empty value, and member options are sorted alphabetically with disambiguated labels
+  assert.equal(sel.options[0].value, "", "First option must be empty placeholder");
+  assert.equal(sel.options[0].disabled, true, "Placeholder option must be disabled");
+  assert.match(sel.options[0].textContent, /Select a member/i);
+
+  const memberOpts = sel.options.slice(1);
+  const labels = memberOpts.map((o) => o.textContent);
+  const sortedNames = memberOpts.map((o) => o.textContent.split(" — ")[0].split(" (")[0].toLowerCase());
+  assert.deepEqual(sortedNames, [...sortedNames].sort(), "Dropdown options must be sorted alphabetically by name");
+  assert.ok(labels.some((l) => l.includes("John Smith (Smudge) — #COX-201")), "Must display disambiguated nickname & memberNo for first John Smith");
+  assert.ok(labels.some((l) => l.includes("John Smith (Big John) — #COX-202")), "Must display disambiguated nickname & memberNo for second John Smith");
+
+  // Reject submission with no member selected (placeholder "")
+  sel.value = "";
+  amtInput.value = "25.00";
+  h.alerts.length = 0;
+  const rejectedEmpty = await h.window.adminManualWalletCredit();
+  assert.equal(rejectedEmpty, false, "Must reject credit submission when no member ID is selected");
+  assert.ok(h.alerts.some((a) => /select an existing member/i.test(a)));
+
+  // Reject typed name string (not a valid unique member ID!)
+  sel.value = "John Smith";
+  const rejectedName = await h.window.adminManualWalletCredit();
+  assert.equal(rejectedName, false, "Must NOT match by typed member name string");
+
+  // Select exact unique ID for second John Smith ("mem-dup-2") and credit £25.00
+  sel.value = "mem-dup-2";
+  amtInput.value = "25.00";
+  noteInput.value = "Bank Transfer Ref 992";
+  h.alerts.length = 0;
+  h.pushCalls.length = 0;
+  const ok = await h.window.adminManualWalletCredit();
+  assert.equal(ok, true, "Valid unique member ID credit must succeed");
+
+  const john1 = state.users.find((u) => u.id === "mem-dup-1");
+  const john2 = state.users.find((u) => u.id === "mem-dup-2");
+  assert.equal(john1.balance, 10.00, "Other member sharing same name MUST NOT be credited");
+  assert.equal(john2.balance, 30.00, "Exact selected member ID MUST be credited £25.00 (5 -> 30)");
+  assert.ok(h.pushCalls.some((p) => p.body.channel === "duesAndWallet" && /£25\.00/.test(p.body.title)), "Push notification must fire on manual wallet credit");
+
+  // Adding a new member and refreshing keeps dropdown synced automatically
+  state.users.push({ id: "mem-new-9", name: "Alice Brown", memberNo: "COX-209", role: "member", category: "Adult", dob: "1991-05-05", balance: 0, membershipStatus: "active" });
+  h.window.refreshAllViews();
+  assert.equal(sel.options[1].value, "mem-new-9", "Newly added member Alice Brown must appear first alphabetically in dropdown");
+});
+
 
 

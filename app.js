@@ -20,12 +20,16 @@ if (window.supabase && typeof window.supabase.createClient === "function") {
 var MASTER_MEMBERS = [];
 
 var DEFAULT_STOPS = [
-  { id: 1, name: "Cassop Dene VIew", time: "12:15" },
+  { id: 1, name: "Cassop Dene View", time: "12:15" },
   { id: 2, name: "Q'Hill Half Moon", time: "12:20" },
   { id: 3, name: "Kelloe War Memorial", time: "12:25" },
   { id: 4, name: "Coxhoe Londis Shop", time: "12:30" },
   { id: 5, name: "Park Hill", time: "12:32" }
 ];
+
+function normalizeStopName(stopName) {
+  return String(stopName || "").replace(/Cassop\s+Dene\s+VIew/gi, "Cassop Dene View");
+}
 
 // Purge legacy cached fixtures & stops so updates to DEFAULT_STOPS and live fixtures load cleanly
 ["coxhoe_stops_v20", "coxhoe_home_matches_v20", "coxhoe_away_fixtures_v20",
@@ -2839,6 +2843,9 @@ window.enforceU18HoldingScreen = function() {
 window.refreshAllViews = function() {
   if (!appState.currentUser) return;
   if (window.enforceU18HoldingScreen()) return;
+  var headerActions = document.getElementById("header-actions");
+  if (headerActions) headerActions.style.display = "flex";
+  if (typeof window.syncHeaderProfileButton === "function") window.syncHeaderProfileButton();
   window.updateBalanceDisplay();
   if (typeof renderHUDView === "function") renderHUDView();
   if (typeof renderBusBookingView === "function") renderBusBookingView();
@@ -2850,6 +2857,7 @@ window.refreshAllViews = function() {
   if (typeof renderCommsTabs === "function") renderCommsTabs();
   if (typeof applyClubIdentity === "function") applyClubIdentity();
   if (typeof applyAppModules === "function") applyAppModules();
+  if (typeof window.populateAdminCreditMemberDropdown === "function") window.populateAdminCreditMemberDropdown();
   updateCommsBadge();
 };
 
@@ -2921,7 +2929,8 @@ window.applyAppModules = function() {
   if (navTravel) navTravel.style.display = (mods.travel || mods.awayTickets) ? "flex" : "none";
   if (navFundraiser) navFundraiser.style.display = mods.fundraiser ? "flex" : "none";
   if (navProfile) navProfile.style.display = mods.duesAndPass ? "flex" : "none";
-  if (hdrProfile) hdrProfile.style.display = mods.duesAndPass ? "inline-flex" : "none";
+  // Top-right Profile avatar button must always remain accessible when signed in
+  if (hdrProfile) hdrProfile.style.display = "inline-flex";
   if (navAdmin) {
     navAdmin.style.display = (appState.currentUser && appState.currentUser.role === "admin") ? "flex" : "none";
   }
@@ -4569,11 +4578,13 @@ window.renderAdminTreasury = function() {
     statsContainer.innerHTML = 
       "<div style='background:#1e293b; padding:8px; border-radius:6px; font-size:11px;'>Gross Inflow: <strong style='color:var(--green);'>+£" + totalInflow.toFixed(2) + "</strong></div>" +
       "<div style='background:#1e293b; padding:8px; border-radius:6px; font-size:11px;'>Payouts/Credits: <strong style='color:#ef4444;'>-£" + totalOutflow.toFixed(2) + "</strong></div>" +
-      "<div style='background:#1e293b; padding:8px; border-radius:6px; font-size:11px; grid-column:span 2; display:flex; justify-content:space-between; align-items:center;'>" +
+      "<div style='background:#1e293b; padding:8px; border-radius:6px; font-size:11px; grid-column:span 2; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;'>" +
         "<span>Branch Net Retained Funds: <strong style='color:var(--safc-gold);'>£" + branchRetained.toFixed(2) + "</strong></span>" +
-        "<button type='button' class='btn btn-gold btn-sm' style='font-size:10px; padding:3px 8px;' onclick='window.adminManualWalletCredit()'>+ Cash / Bank Credit</button>" +
+        "<button type='button' class='btn btn-gold btn-sm' style='font-size:10px; padding:3px 8px;' onclick='window.focusAdminWalletCreditForm()'>+ Cash / Bank Credit</button>" +
       "</div>";
   }
+
+  window.populateAdminCreditMemberDropdown();
 
   if (ledgerContainer) {
     var nowMs = Date.now();
@@ -4622,36 +4633,143 @@ window.renderAdminTreasury = function() {
   }
 };
 
-window.adminManualWalletCredit = async function() {
-  var who = prompt("💰 Treasurer Manual Wallet Credit\n\nEnter Member Name or Member # (e.g. Gary Miller or COX-084):");
-  if (!who) return;
+function getMemberUniqueId(u) {
+  if (!u) return "";
+  if (u.id !== undefined && u.id !== null && String(u.id).trim() !== "") return String(u.id).trim();
+  if (u.memberNo && String(u.memberNo).trim() !== "") return String(u.memberNo).trim();
+  if (u.email && String(u.email).trim() !== "") return "email:" + String(u.email).trim().toLowerCase();
+  return "";
+}
+window.getMemberUniqueId = getMemberUniqueId;
 
-  var targetUser = (appState.users || []).find(function(u) {
-    return (u.name && u.name.toLowerCase() === who.trim().toLowerCase()) ||
-           (u.memberNo && u.memberNo.toLowerCase() === who.trim().toLowerCase());
-  });
-  if (!targetUser) {
-    alert("No member found matching '" + who + "'.");
-    return;
+function findMemberByUniqueId(memberId) {
+  var targetId = String(memberId || "").trim();
+  if (!targetId) return null;
+  return (appState.users || []).find(function(u) {
+    return getMemberUniqueId(u) === targetId;
+  }) || null;
+}
+
+function formatAdminCreditMemberLabel(u) {
+  var fullName = String((u && u.name) || "Unnamed Member").trim();
+  var nick = (u && u.nickname && String(u.nickname).trim() && String(u.nickname).trim().toLowerCase() !== fullName.toLowerCase())
+    ? (" (" + String(u.nickname).trim() + ")")
+    : "";
+  var identifier = "";
+  if (u && u.memberNo && String(u.memberNo).trim()) {
+    identifier = "#" + String(u.memberNo).trim();
+  } else if (u && u.id !== undefined && u.id !== null && String(u.id).trim()) {
+    identifier = "ID " + String(u.id).trim();
+  } else if (u && u.email && String(u.email).trim()) {
+    identifier = String(u.email).trim();
   }
+  var suffix = isMemberUnder18(u) ? " [U18]" : "";
+  return fullName + nick + (identifier ? " — " + identifier : "") + suffix;
+}
+
+window.populateAdminCreditMemberDropdown = function() {
+  var sel = document.getElementById("admin-credit-member-select");
+  if (!sel) return;
+
+  var prevVal = String(sel.value || "");
+  var members = (appState.users || [])
+    .filter(function(u) { return u && getMemberUniqueId(u) !== ""; })
+    .slice()
+    .sort(function(a, b) {
+      var nameA = String(a.name || "").toLowerCase();
+      var nameB = String(b.name || "").toLowerCase();
+      if (nameA < nameB) return -1;
+      if (nameA > nameB) return 1;
+      return getMemberUniqueId(a).localeCompare(getMemberUniqueId(b));
+    });
+
+  sel.innerHTML = "";
+  var placeholder = document.createElement("option");
+  placeholder.value = "";
+  placeholder.textContent = "Select a member...";
+  placeholder.disabled = true;
+  placeholder.selected = true;
+  sel.appendChild(placeholder);
+
+  var stillHasPrev = false;
+  members.forEach(function(u) {
+    var uid = getMemberUniqueId(u);
+    var opt = document.createElement("option");
+    opt.value = uid;
+    opt.textContent = formatAdminCreditMemberLabel(u);
+    if (uid === prevVal) {
+      opt.selected = true;
+      stillHasPrev = true;
+    }
+    sel.appendChild(opt);
+  });
+
+  sel.value = stillHasPrev ? prevVal : "";
+};
+
+window.focusAdminWalletCreditForm = function() {
+  window.populateAdminCreditMemberDropdown();
+  var card = document.getElementById("admin-manual-credit-card");
+  var sel = document.getElementById("admin-credit-member-select");
+  if (card && typeof card.scrollIntoView === "function") {
+    card.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+  if (sel && typeof sel.focus === "function") sel.focus();
+};
+
+window.adminManualWalletCredit = async function() {
+  var sel = document.getElementById("admin-credit-member-select");
+  var amtInput = document.getElementById("admin-credit-amount");
+  var noteInput = document.getElementById("admin-credit-note");
+
+  var selectedId = sel ? String(sel.value || "").trim() : "";
+  if (!selectedId) {
+    alert("Please select an existing member from the dropdown before crediting.");
+    if (sel && typeof sel.focus === "function") sel.focus();
+    return false;
+  }
+
+  // Strictly resolve by exact unique member ID (never by free-text name matching)
+  var targetUser = findMemberByUniqueId(selectedId);
+  if (!targetUser) {
+    alert("Selected member could not be found. Please choose a valid member from the dropdown.");
+    window.populateAdminCreditMemberDropdown();
+    return false;
+  }
+
   if (isMemberUnder18(targetUser)) {
     alert("Under-18 junior accounts cannot hold a wallet balance. Credit their adult guardian instead.");
-    return;
+    return false;
   }
 
-  var amtStr = prompt("Enter cash / bank transfer amount (£) to credit to " + targetUser.name + " (" + targetUser.memberNo + "):", "20.00");
-  if (!amtStr) return;
+  var amtStr = amtInput ? String(amtInput.value || "").trim() : "";
   var amt = parseFloat(amtStr);
-  if (isNaN(amt) || amt <= 0) {
-    alert("Please enter a valid positive amount.");
-    return;
+  if (!amtStr || isNaN(amt) || amt <= 0) {
+    alert("Please enter a valid positive credit amount (£).");
+    if (amtInput && typeof amtInput.focus === "function") amtInput.focus();
+    return false;
   }
 
-  targetUser.balance = (parseFloat(targetUser.balance) || 0) + amt;
+  var customNote = noteInput ? String(noteInput.value || "").trim() : "";
+  var txDesc = customNote
+    ? ("Treasurer Cash/Bank Deposit Credit (" + customNote + ")")
+    : "Treasurer Cash/Bank Deposit Credit";
+
+  targetUser.balance = Number(((parseFloat(targetUser.balance) || 0) + amt).toFixed(2));
   var adminName = (appState.currentUser && appState.currentUser.name) ? appState.currentUser.name : "Treasurer";
-  logForensicTransaction(adminName, "Admin", targetUser.name, "TOPUP", "Treasurer Cash/Bank Deposit Credit", 0, amt, 0);
+  logForensicTransaction(adminName, "Admin", targetUser.name, "TOPUP", txDesc, 0, amt, 0);
+
+  if (typeof window.syncMemberRecordToSupabase === "function") {
+    try { await window.syncMemberRecordToSupabase(targetUser); } catch (e) {}
+  }
   await window.pushMasterStateToCloud();
+
+  if (sel) sel.value = "";
+  if (amtInput) amtInput.value = "";
+  if (noteInput) noteInput.value = "";
+
   window.renderAdminTreasury();
+  window.updateBalanceDisplay();
   window.sendBackgroundPushNotification({
     channel: "duesAndWallet",
     title: "💳 Wallet Credited: +£" + amt.toFixed(2),
@@ -4659,7 +4777,8 @@ window.adminManualWalletCredit = async function() {
     targetTab: "view-profile",
     targetMemberName: targetUser.name
   });
-  alert("✓ Credited £" + amt.toFixed(2) + " to " + targetUser.name + " (New Balance: £" + targetUser.balance.toFixed(2) + ").");
+  alert("✓ Credited £" + amt.toFixed(2) + " to " + targetUser.name + " (" + (targetUser.memberNo || getMemberUniqueId(targetUser)) + "). New Balance: £" + targetUser.balance.toFixed(2) + ".");
+  return true;
 };
 
 window.exportMasterAuditCSV = function() {
@@ -6082,34 +6201,45 @@ window.closeTranscriptModal = function() {
 };
 
 // --- HOME MATCHDAY HUD ---
+function isHomeBusBookingUnpaid(b) {
+  if (!b) return false;
+  var fare = Number(b.total || 0);
+  if (fare <= 0 || b.isFreeBusBooking) return false;
+  if (b.paid === false) return true;
+  var pStatus = String(b.paymentStatus || "").toLowerCase();
+  if (pStatus === "unpaid" || pStatus === "pending" || pStatus === "due") return true;
+  return false;
+}
+
+function isAwayRegistrationUnpaid(r) {
+  if (!r || !r.allocated) return false;
+  if (r.paid === true) return false;
+  if (String(r.paymentStatus || "").toLowerCase() === "paid") return false;
+  return true;
+}
+
+window.openHomeBusMatchFromAction = function(matchId) {
+  if (matchId) appState.selectedHomeMatchId = matchId;
+  window.openTravelView("home");
+};
+
+window.openAwayFixtureFromAction = function(fixtureId) {
+  window.openTravelView("away");
+  if (fixtureId) {
+    var sel = document.getElementById("member-away-game-select");
+    if (sel) {
+      sel.value = String(fixtureId);
+      if (typeof renderMemberAwayView === "function") renderMemberAwayView();
+    }
+  }
+};
+
 window.renderHUDView = function() {
   var user = getCurrentUserRecord();
   if (!user) return;
 
   var isU18 = isMemberUnder18(user);
   window.updateBalanceDisplay();
-
-  var nameElem = document.getElementById("hud-member-name");
-  var noElem = document.getElementById("hud-member-no");
-  var badgeElem = document.getElementById("hud-subs-badge");
-  var hudAvatar = document.getElementById("hud-user-avatar");
-
-  if (nameElem) nameElem.textContent = user.nickname ? user.name + " (" + user.nickname + ")" : user.name;
-  if (noElem) noElem.textContent = "Member #" + (user.memberNo || "COX-084") + (isU18 ? " • Junior (U18)" : "");
-
-  var savedPhoto = getSavedAvatar(user);
-  if (hudAvatar) {
-    hudAvatar.src = savedPhoto || DEFAULT_AVATAR_SVG;
-  }
-
-  if (badgeElem) {
-    var isActive = isUserActivePaidMember(user);
-    var seasonLabel = user.membershipSeason || (appState.duesConfig && appState.duesConfig.activeSeason) || "2026/27";
-    badgeElem.textContent = isActive ? ("PAID • " + seasonLabel) : "UNPAID • +£5 BUS";
-    badgeElem.className = isActive ? "status-pill status-pill-success" : "status-pill status-pill-amber";
-    badgeElem.style.cursor = "pointer";
-    badgeElem.onclick = function() { window.openProfileView(); };
-  }
 
   // 1. Urgent Matchday Broadcast Banner (#hud-urgent-banner)
   var urgentBanner = document.getElementById("hud-urgent-banner");
@@ -6166,7 +6296,7 @@ window.renderHUDView = function() {
     }
   }
 
-  // 3 & 4. Featured "Next Home Bus" Hero Card (with Seat Progress Bar & Status Pills)
+  // 3 & 4. Featured "Next Home Bus" Hero Card (with Seat Progress Bar, Pickup Line & Full-Width Weather)
   var upcomingHudHome = getUpcomingHomeMatches();
   var activeMatch = upcomingHudHome.find(function(m) { return String(m.id) === String(appState.selectedHomeMatchId); }) || upcomingHudHome[0] || (appState.homeMatches || [])[0];
   var nextFixture = activeMatch ? {
@@ -6182,10 +6312,10 @@ window.renderHUDView = function() {
   } : null;
 
   var statusCard = document.getElementById("hud-travel-card-status");
-  var countdownBox = document.getElementById("hud-countdown-box");
   var busStatusPill = document.getElementById("hud-bus-status-pill");
   var busSeatsBar = document.getElementById("hud-bus-seats-bar");
   var busSeatsStatus = document.getElementById("hud-bus-seats-status");
+  var pickupLineElem = document.getElementById("hud-pickup-line");
 
   if (nextFixture && activeMatch) {
     var typePill = document.getElementById("hud-match-type-pill");
@@ -6227,7 +6357,6 @@ window.renderHUDView = function() {
       busSeatsStatus.textContent = poolStats.totalPublicBooked + " / " + poolStats.totalPublicCap + " booked (" + remaining + " left)";
     }
 
-    if (countdownBox) countdownBox.style.display = "block";
     var bookedBus = (appState.bookings && Array.isArray(appState.bookings))
       ? appState.bookings.find(function(b) {
           return String(b.matchId) === String(activeMatch.id) &&
@@ -6244,7 +6373,7 @@ window.renderHUDView = function() {
       var displayJunior = matchIsFree ? 0 : (Number(firstBus.juniorFare || 8) + unpaidAdd);
 
       if (bookedBus) {
-        var stopLabel = getDynamicStopDisplay(activeMatch.id, bookedBus.busId, bookedBus.stop);
+        var stopLabel = normalizeStopName(getDynamicStopDisplay(activeMatch.id, bookedBus.busId, bookedBus.stop));
         statusCard.innerHTML =
           "<div class='flex-between'>" +
             "<div><strong style='color:var(--green);'>✓ Coach Seat Confirmed</strong>" +
@@ -6263,66 +6392,123 @@ window.renderHUDView = function() {
       }
     }
 
-    var countdownTargetIso = nextFixture.dateTime;
-    var stopDisplayLabel = "Kickoff @ " + (nextFixture.kickoffTime || "15:00");
-    if (activeMatch.buses && activeMatch.buses.length > 0) {
-      var targetBus = bookedBus
-        ? (activeMatch.buses.find(function(b) { return Number(b.busId || 1) === Number(bookedBus.busId || 1); }) || activeMatch.buses[0])
-        : activeMatch.buses[0];
-      var busStops = (targetBus && targetBus.stops && targetBus.stops.length > 0) ? targetBus.stops : DEFAULT_STOPS;
-      var chosenStopObj = busStops[0];
-      if (bookedBus && bookedBus.stop) {
-        var cleanBooked = bookedBus.stop.split("(")[0].trim().toLowerCase();
-        var foundSt = busStops.find(function(s) { return s.name.trim().toLowerCase() === cleanBooked; });
-        if (foundSt) chosenStopObj = foundSt;
+    // Concise Pickup Location + Departure Time line (no ticking countdown tile)
+    if (pickupLineElem) {
+      var pickupText = "⚽ Kick-off: " + (nextFixture.kickoffTime || "15:00");
+      if (activeMatch.buses && activeMatch.buses.length > 0) {
+        var targetBus = bookedBus
+          ? (activeMatch.buses.find(function(b) { return Number(b.busId || 1) === Number(bookedBus.busId || 1); }) || activeMatch.buses[0])
+          : activeMatch.buses[0];
+        var busStops = (targetBus && targetBus.stops && targetBus.stops.length > 0) ? targetBus.stops : DEFAULT_STOPS;
+        var chosenStopObj = busStops[0];
+        if (bookedBus && bookedBus.stop) {
+          var cleanBooked = normalizeStopName(bookedBus.stop).split("(")[0].trim().toLowerCase();
+          var foundSt = busStops.find(function(s) { return normalizeStopName(s.name).trim().toLowerCase() === cleanBooked; });
+          if (foundSt) chosenStopObj = foundSt;
+        }
+        if (chosenStopObj && chosenStopObj.name) {
+          var stopClean = normalizeStopName(chosenStopObj.name).trim();
+          pickupText = "🚌 Pickup: " + stopClean + (chosenStopObj.time ? (" • " + chosenStopObj.time.trim()) : "");
+        }
       }
-      if (chosenStopObj && chosenStopObj.time && nextFixture.dateTime) {
-        var datePrefix = nextFixture.dateTime.substring(0, 10);
-        var depCandidate = new Date(datePrefix + "T" + chosenStopObj.time.trim() + ":00");
-        if (!isNaN(depCandidate.getTime())) countdownTargetIso = depCandidate.toISOString();
-        stopDisplayLabel = chosenStopObj.name + " (" + chosenStopObj.time + ")";
-      }
+      pickupLineElem.textContent = pickupText;
     }
-    if (typeof startKickoffCountdown === "function") startKickoffCountdown(countdownTargetIso, stopDisplayLabel);
 
     if (typeof fetchLiveMatchWeather === "function") {
       fetchLiveMatchWeather(venueDisplay, nextFixture.coordinates, nextFixture.dateTime);
     }
   }
 
-  // 5. Action Required / Notifications Box (#hud-actions-box)
+  // 5. Action Required Banner (#hud-actions-box) — STRICTLY Unpaid Items Only
+  // Shown ONLY when the signed-in member has:
+  //   (1) An unpaid Home Bus booking with fare > £0 (excludes £0 Free Reward Buses / Free Admin Reserved Seats)
+  //   (2) An allocated Away Ticket registration not yet marked paid
+  //   (3) An unpaid current-season annual membership (membershipStatus !== "active")
   var actionsBox = document.getElementById("hud-actions-box");
   var actionsList = document.getElementById("hud-actions-list");
   if (actionsBox && actionsList) {
     var actionItems = [];
-    if (!isUserActivePaidMember(user)) {
-      var dueFee = isU18 ? Number(appState.duesConfig.juniorFee || 5) : Number(appState.duesConfig.adultFee || 10);
-      actionItems.push(
-        "<div class='flex-between' style='padding:4px 0;'>" +
-          "<span class='text-xs'><strong>Annual Membership Unpaid (" + (appState.duesConfig.activeSeason || "2026/27") + "):</strong> Renew (£" + dueFee.toFixed(2) + ") to remove the +£5 Home Bus surcharge and unlock Away EOI.</span>" +
-          (!isU18 ? "<button type='button' class='btn btn-gold btn-sm' style='flex-shrink:0;' onclick='window.openProfileView()'>Profile</button>" : "") +
-        "</div>"
-      );
-    }
-    var childComp = checkChildCompliance(user);
-    if (childComp && childComp.pendingWarning) {
-      actionItems.push(
-        "<div class='text-xs' style='padding:4px 0;'>🛡️ <strong>Under-18 Safeguarding:</strong> Please ensure your adult parent/guardian links your account within " + childComp.daysRemaining + " day(s).</div>"
-      );
-    }
-    var myAllocatedAway = (appState.awayRegistrations || []).filter(function(r) {
-      return r.allocated && (r.memberName === user.name || (r.party && r.party.some(function(p) { return p.indexOf(user.name) !== -1; })));
+    var userLower = String(user.name || "").toLowerCase();
+    var userNoLower = String(user.memberNo || "").toLowerCase();
+
+    // (1) Unpaid Home Bus seats (> £0)
+    var myUnpaidBusBookings = (appState.bookings || []).filter(function(b) {
+      if (!isHomeBusBookingUnpaid(b)) return false;
+      var matchesUser =
+        (b.bookedBy && String(b.bookedBy).toLowerCase() === userLower) ||
+        (b.name && String(b.name).toLowerCase() === userLower) ||
+        (userNoLower && b.bookedByMemberNo && String(b.bookedByMemberNo).toLowerCase() === userNoLower);
+      return matchesUser;
     });
-    if (myAllocatedAway.length > 0) {
-      var afix = (appState.awayFixtures || []).find(function(f) { return f.id === myAllocatedAway[0].fixtureId; });
-      if (afix) {
+
+    if (myUnpaidBusBookings.length > 0) {
+      var busByMatch = {};
+      myUnpaidBusBookings.forEach(function(b) {
+        var key = String(b.matchId || "home-bus");
+        if (!busByMatch[key]) busByMatch[key] = { matchId: b.matchId, count: 0, totalDue: 0 };
+        busByMatch[key].count += 1;
+        busByMatch[key].totalDue += Number(b.total || 0);
+      });
+      Object.keys(busByMatch).forEach(function(key) {
+        var grp = busByMatch[key];
+        var mObj = (appState.homeMatches || []).find(function(m) { return String(m.id) === String(grp.matchId); });
+        var matchLabel = mObj ? ("Sunderland vs " + mObj.opponent) : "Home Bus Booking";
+        var seatLabel = grp.count === 1 ? "1 seat" : (grp.count + " seats");
         actionItems.push(
-          "<div class='flex-between text-xs' style='padding:4px 0; color:var(--green);'>" +
-            "<span>🎟️ <strong>Away Ticket Allocated:</strong> " + afix.opponent + " (A) on " + afix.date + ".</span>" +
-            "<button type='button' class='btn btn-gold btn-sm' onclick=\"window.openTravelView('away')\">View</button>" +
+          "<div class='flex-between' style='padding:4px 0;' data-action-type='unpaid-bus'>" +
+            "<span class='text-xs'>🚌 <strong>Home Bus Payment Due:</strong> " + matchLabel + " (" + seatLabel + " • £" + grp.totalDue.toFixed(2) + ").</span>" +
+            "<button type='button' class='btn btn-gold btn-sm' style='flex-shrink:0;' onclick=\"window.openHomeBusMatchFromAction('" + String(grp.matchId || "").replace(/'/g, "\\'") + "')\">View</button>" +
           "</div>"
         );
-      }
+      });
+    }
+
+    // (2) Unpaid Allocated Away Tickets
+    var myUnpaidAwayRegs = (appState.awayRegistrations || []).filter(function(r) {
+      if (!isAwayRegistrationUnpaid(r)) return false;
+      var matchesUser =
+        (r.memberName && String(r.memberName).toLowerCase() === userLower) ||
+        (r.submittedBy && String(r.submittedBy).toLowerCase() === userLower) ||
+        (Array.isArray(r.party) && r.party.some(function(p) { return String(p).toLowerCase().indexOf(userLower) !== -1; }));
+      return matchesUser;
+    });
+
+    if (myUnpaidAwayRegs.length > 0) {
+      var awayByFix = {};
+      myUnpaidAwayRegs.forEach(function(r) {
+        var key = String(r.fixtureId || "away");
+        if (!awayByFix[key]) awayByFix[key] = { fixtureId: r.fixtureId, count: 0 };
+        awayByFix[key].count += (r.individualized ? 1 : ((r.party && r.party.length) ? r.party.length : 1));
+      });
+      Object.keys(awayByFix).forEach(function(key) {
+        var grp = awayByFix[key];
+        var afix = (appState.awayFixtures || []).find(function(f) { return String(f.id) === String(grp.fixtureId); });
+        var awayLabel = afix ? (afix.opponent + " (A)" + (afix.date ? " on " + afix.date : "")) : "Away Fixture";
+        var pkgTotal = afix ? (Number(afix.packagePrice || 45) * grp.count) : 0;
+        var priceNote = pkgTotal > 0 ? (" • £" + pkgTotal.toFixed(2) + " due") : "";
+        actionItems.push(
+          "<div class='flex-between text-xs' style='padding:4px 0;' data-action-type='unpaid-away'>" +
+            "<span>🎟️ <strong>Away Ticket Payment Due:</strong> " + awayLabel + priceNote + ".</span>" +
+            "<button type='button' class='btn btn-gold btn-sm' style='flex-shrink:0;' onclick=\"window.openAwayFixtureFromAction('" + String(grp.fixtureId || "").replace(/'/g, "\\'") + "')\">View</button>" +
+          "</div>"
+        );
+      });
+    }
+
+    // (3) Unpaid Current-Season Annual Membership
+    if (!isUserActivePaidMember(user)) {
+      var activeSeason = (appState.duesConfig && appState.duesConfig.activeSeason) ? appState.duesConfig.activeSeason : "2026/27";
+      var dueFee = isU18
+        ? Number((appState.duesConfig && appState.duesConfig.juniorFee) || 5)
+        : (user.membershipTier === "Senior"
+            ? Number((appState.duesConfig && appState.duesConfig.seniorFee) || 5)
+            : Number((appState.duesConfig && appState.duesConfig.adultFee) || 10));
+      actionItems.push(
+        "<div class='flex-between' style='padding:4px 0;' data-action-type='unpaid-membership'>" +
+          "<span class='text-xs'>💳 <strong>Annual Membership Unpaid (" + activeSeason + "):</strong> £" + dueFee.toFixed(2) + " due to remove the +£5 Home Bus surcharge and unlock Away EOI.</span>" +
+          "<button type='button' class='btn btn-gold btn-sm' style='flex-shrink:0;' onclick='window.openProfileView()'>View</button>" +
+        "</div>"
+      );
     }
 
     if (actionItems.length > 0) {
@@ -6330,6 +6516,7 @@ window.renderHUDView = function() {
       actionsList.innerHTML = actionItems.join("<hr style='border:none; border-top:1px solid var(--surface-border); margin:6px 0;'/>");
     } else {
       actionsBox.style.display = "none";
+      actionsList.innerHTML = "";
     }
   }
 
@@ -6428,18 +6615,18 @@ var currentBookingParty = [];
 
 function getDynamicStopDisplay(matchId, busId, rawStop) {
   if (!rawStop) return "Pickup TBA";
-  var cleanName = rawStop.split("(")[0].trim().toLowerCase();
+  var cleanName = normalizeStopName(rawStop).split("(")[0].trim().toLowerCase();
   var match = (appState.homeMatches || []).find(function(m) { return String(m.id) === String(matchId); });
   if (match && match.buses) {
     var bus = match.buses.find(function(b, idx) {
       return String(b.busId || (idx + 1)) === String(busId || 1);
     }) || match.buses[0];
     if (bus && bus.stops) {
-      var foundStop = bus.stops.find(function(s) { return s.name.trim().toLowerCase() === cleanName; });
-      if (foundStop) return foundStop.name + " (" + foundStop.time + ")";
+      var foundStop = bus.stops.find(function(s) { return normalizeStopName(s.name).trim().toLowerCase() === cleanName; });
+      if (foundStop) return normalizeStopName(foundStop.name) + " (" + foundStop.time + ")";
     }
   }
-  return rawStop;
+  return normalizeStopName(rawStop);
 }
 
 // Resolve who originally paid for a booking (ensures refunds never go to U18s or non-payers)
@@ -7241,6 +7428,7 @@ window.openBookingModal = async function() {
       adults: isJr ? 0 : 1,
       juniors: isJr ? 1 : 0,
       total: seatFare,
+      paid: true,
       boarded: false
     };
     appState.bookings.push(newBooking);
@@ -9020,41 +9208,8 @@ window.submitMemberHelpdeskTicket = async function() {
 };
 
 // ========================================================
-// SECTION 5: MATCHDAY WEATHER & KICKOFF COUNTDOWN
+// SECTION 5: MATCHDAY WEATHER
 // ========================================================
-
-window._hudCountdownTimer = null;
-function startKickoffCountdown(targetIsoDate, stopAndTimeDisplay) {
-  if (window._hudCountdownTimer) clearInterval(window._hudCountdownTimer);
-  var targetTime = new Date(targetIsoDate).getTime();
-
-  function updateTimer() {
-    var timerElem = document.getElementById("hud-countdown-text");
-    var stopElem = document.getElementById("hud-countdown-stop");
-    if (!timerElem) return;
-
-    var diff = targetTime - new Date().getTime();
-    if (isNaN(diff) || diff <= 0) {
-      timerElem.textContent = "BUS DEPARTED / MATCH LIVE";
-      timerElem.style.color = "var(--safc-gold)";
-      if (stopElem) stopElem.textContent = stopAndTimeDisplay || "In Progress";
-      return;
-    }
-
-    var days = Math.floor(diff / (1000 * 60 * 60 * 24));
-    var hours = Math.floor((diff % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
-    var minutes = Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60));
-    var seconds = Math.floor((diff % (1000 * 60)) / 1000);
-
-    var str = (days > 0 ? days + "d " : "") + (hours < 10 ? "0" : "") + hours + "h " + (minutes < 10 ? "0" : "") + minutes + "m " + (seconds < 10 ? "0" : "") + seconds + "s";
-    timerElem.textContent = str;
-    timerElem.style.color = "var(--text-main)";
-    if (stopElem) stopElem.textContent = stopAndTimeDisplay || "Pickup Stop";
-  }
-
-  updateTimer();
-  window._hudCountdownTimer = setInterval(updateTimer, 1000);
-}
 
 window._weatherCache = window._weatherCache || {};
 function getWmoWeatherIcon(wmoCode) {
